@@ -24,7 +24,7 @@ spec:
   storageClassName: openebs-nvme-bulk    # pool `nvme`, 1M records, Retain
   resources:
     requests:
-      storage: 12Ti      # a ZFS quota, not a reservation; MinIO is ~6 TB. Expandable.
+      storage: 20Ti      # a ZFS quota, not a reservation. Was 12Ti (2x MinIO); raised after the 6-wide expansion. Expandable live.
 ---
 apiVersion: apps/v1
 kind: Deployment
