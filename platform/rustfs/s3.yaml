@@ -1,11 +1,10 @@
-# The lab's S3 store: RustFS on cirrus's `nvme` pool. Replaces MinIO and, later, the
-# pilot RustFS in cirrus.yaml (plan: cluster-ops object-store-migration.md).
+# The lab's S3 store: RustFS on cirrus's `nvme` pool. Replaced MinIO. JuiceFS homes stay
+# on the pilot RustFS in cirrus.yaml (plan: cluster-ops object-store-migration.md).
 #
 # Runs ALONGSIDE MinIO and the pilot until the cutover. Names:
 #   s3.carlboettiger.info     S3 API (this file; DNS-only, no Cloudflare proxy)
 #   data. / minio.            moved here at the cutover: s3-cutover-ingress.yaml
-#   rustfs.rustfs.svc:9000    JuiceFS's endpoint; repointed here in plan step 5 by
-#                             changing the `rustfs` Service selector to app: rustfs-s3
+#   rustfs.rustfs.svc:9000    NOT this instance: JuiceFS's endpoint is the pilot (cirrus.yaml)
 #
 # Prerequisites: pool `nvme` (cluster-ops scripts/create-nvme-pool.sh) and the
 # StorageClasses in ../openebs/storageclass.yaml. Root credentials (NOT in this file):
