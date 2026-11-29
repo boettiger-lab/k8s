@@ -2,12 +2,11 @@
 
 Deploy RustFS (S3-compatible object storage) on Kubernetes with OpenEBS ZFS storage.
 
-> **Two instances during the MinIO → RustFS migration** (plan: cluster-ops
-> `object-store-migration.md`):
+> **Two instances, kept separate** (plan: cluster-ops `object-store-migration.md`):
 >
 > | file | instance | pool | role |
 > |---|---|---|---|
-> | `cirrus.yaml` | `rustfs` (pilot) | `tank` | JuiceFS homes' chunk store at `rustfs.rustfs.svc:9000`; retired in plan step 5 |
+> | `cirrus.yaml` | `rustfs` (pilot) | `tank` | JuiceFS homes' chunk store at `rustfs.rustfs.svc:9000`, in-cluster only |
 > | `s3.yaml` | `rustfs-s3` | `nvme` | the lab's S3 store at `s3.carlboettiger.info`; replaces MinIO |
 > | `s3-cutover-ingress.yaml` | `rustfs-s3` | | `minio.` (alias) and `data.` (console), applied only at the cutover |
 > | `s3-cutover-certs.yaml` | `rustfs-s3` | | certificates for `minio.` and `data.`, issued before the cutover |
@@ -18,8 +17,8 @@ Deploy RustFS (S3-compatible object storage) on Kubernetes with OpenEBS ZFS stor
 > `rustfs-s3` pushes its metrics to Prometheus (OTLP; env in `s3.yaml`); dashboard and
 > alerts are in `../monitoring/` (`grafana-dashboard-rustfs.yaml`, group `object-store`).
 >
-> At step 5 the `rustfs` Service's selector moves to `app: rustfs-s3`, so JuiceFS's
-> endpoint never changes.
+> Homes stay on the pilot: independent of the public endpoint, and off the nvme pool's
+> QLC drives. Both run the same pinned release.
 >
 > The rest of this page describes the pilot (`cirrus.yaml`, pool `tank`). The old nimbus
 > deployment at `s3.nimbus.carlboettiger.info` was retired when nimbus joined the

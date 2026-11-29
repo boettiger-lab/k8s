@@ -3,10 +3,9 @@
 # cirrus cluster as a compute-only worker; see ../cluster/nodes/nimbus/join/.
 #
 # Purpose: a dedicated, durable S3 backend on cirrus/tank (openebs-zfs) for the
-# JuiceFS `juicefs-homes` bucket — see ../juicefs/README.md.
-# This runs ALONGSIDE the existing MinIO (minio ns, /mnt/nvme2,3 hostPath), which
-# is left completely untouched. Migrating MinIO's existing data here is a separate,
-# later effort.
+# JuiceFS `juicefs-homes` bucket — see ../juicefs/README.md. Kept separate from
+# rustfs-s3 (s3.yaml) on purpose: homes stay independent of the public S3 endpoint,
+# and their small-write churn stays off the nvme pool.
 #
 # Secret is NOT in this file. Create it first (see juicefs/credentials.example.yaml):
 #   kubectl -n rustfs create secret generic rustfs-secrets \
@@ -72,11 +71,12 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
       containers:
         - name: rustfs
-          # Pinned to the build it ran since 2026-09 (1.0.0). It backs every
-          # JuiceFS home, so a restart must not pull an untested release;
-          # upgrade deliberately. Retires into rustfs-s3 (cluster-ops
-          # object-store-migration.md, step 5).
-          image: rustfs/rustfs:1.0.0@sha256:8cc9801755448b71a786705ce76692c77e14936cccd87cf2fc31842e58f4d1ff
+          # Pinned, same release as rustfs-s3 (s3.yaml). It backs every JuiceFS
+          # home, so a restart must not pull an untested release; upgrade
+          # deliberately: first start the new image on a ZFS clone of this PVC
+          # (1.0.1+ migrate IAM and storage metadata on first start), then
+          # snapshot the PVC with the pod stopped and roll.
+          image: rustfs/rustfs:1.0.5@sha256:b81d16a90ee25bd9511280127ca1471788c6e874cf0f0da759645f46b2dc1d74
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 9000
