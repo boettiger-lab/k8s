@@ -147,10 +147,18 @@ YAML
 # 7. Armada Operator
 # ---------------------------------------------------------------------------
 echo "==> Installing Armada Operator..."
+# Images pinned by digest (k8s#263). The manager is the same 0.7.0 build that
+# `latest` points to: upstream tagged v0.8.0/v0.8.1 but never published images or
+# charts for them. kube-rbac-proxy: the chart's kubebuilder v0.16.0 carries 3
+# criticals; brancz v0.23.1 accepts the chart's args (--logtostderr is a
+# deprecated no-op there). 0.8.x drops this sidecar entirely.
 helm upgrade -i armada-operator gresearch/armada-operator \
   --version 0.7.0 \
   --namespace "$NAMESPACE" \
   --set-string 'controllerManager.nodeSelector.kubernetes\.io/hostname=cirrus' \
+  --set-string 'controllerManager.manager.image.tag=0.7.0@sha256:6c43743e2b2d4edbb991eab53cdd8704db410f931e3bcf11d91406cf240da576' \
+  --set-string 'controllerManager.kubeRbacProxy.image.repository=quay.io/brancz/kube-rbac-proxy' \
+  --set-string 'controllerManager.kubeRbacProxy.image.tag=v0.23.1@sha256:c280684dd23793fb2f287d1f4efc84b7800b3e01205d770b98694827bfe514cb' \
   --wait --timeout 5m
 
 # ---------------------------------------------------------------------------
