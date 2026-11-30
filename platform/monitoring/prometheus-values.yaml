@@ -105,6 +105,10 @@ alertmanager:
 #
 # `kube_pod_status_unschedulable` added 2026-11-26 for PodUnschedulable (#73):
 # a series exists only while a pod is unschedulable, so usually zero.
+#
+# `kube_persistentvolume_claim_ref` added 2026-11-30 so dashboards can name a
+# JuiceFS mount by its claim (claim-<user>) instead of its pvc-<uuid>: one
+# series per bound PV.
 kube-state-metrics:
   enabled: true
   collectors: [deployments, statefulsets, pods, nodes, cronjobs, persistentvolumes]
@@ -122,6 +126,7 @@ kube-state-metrics:
     - kube_pod_status_unschedulable
     - kube_persistentvolume_status_phase
     - kube_persistentvolume_info
+    - kube_persistentvolume_claim_ref
   resources:
     requests: { cpu: 10m, memory: 64Mi }
     limits: { memory: 256Mi }
@@ -273,6 +278,41 @@ scrapeConfigs:
       - action: replace
         source_labels: [__meta_kubernetes_pod_node_name]
         target_label: node
+
+  # JuiceFS mount pods (one per mounted home/volume, kube-system, created by the
+  # CSI driver so they carry no prometheus.io annotations). Each serves ~490
+  # series on :9567, mostly histogram buckets and Go runtime; the allowlist
+  # keeps ~80 per mount: FUSE and metadata op counters by method (the signal
+  # for the 2026-11-25 port exhaustion: a home doing ~1000 meta txns/s), I/O
+  # and object-store errors, transaction totals, block cache, space/inodes.
+  # `mp` and the exported `instance` repeat the pod/PV name; `pv` (from the
+  # pod's volume-id label) is the join key to kube_persistentvolume_claim_ref.
+  juicefs-mounts:
+    enabled: true
+    job_name: juicefs-mounts
+    kubernetes_sd_configs:
+      - role: pod
+        namespaces:
+          names: [kube-system]
+    relabel_configs:
+      - action: keep
+        source_labels: [__meta_kubernetes_pod_label_app_kubernetes_io_name, __meta_kubernetes_pod_container_port_name]
+        regex: juicefs-mount;metrics
+      - action: replace
+        source_labels: [__meta_kubernetes_pod_label_volume_id]
+        target_label: pv
+      - action: replace
+        source_labels: [__meta_kubernetes_pod_name]
+        target_label: pod
+      - action: replace
+        source_labels: [__meta_kubernetes_pod_node_name]
+        target_label: node
+    metric_relabel_configs:
+      - action: keep
+        source_labels: [__name__]
+        regex: juicefs_(fuse_ops_total|fuse_ops_io_errors|fuse_open_handlers|fuse_(read|written)_size_bytes_sum|fuse_ops_durations_histogram_seconds_(sum|count)|meta_ops_total|meta_ops_durations_histogram_seconds_(sum|count)|transaction_durations_histogram_seconds_(sum|count)|object_request_errors|object_request_data_bytes|object_request_durations_histogram_seconds_(sum|count)|blockcache_(hits|miss|hit_bytes|miss_bytes|bytes)|staging_(blocks|block_bytes|block_errors)|used_space|used_inodes|uptime|cpu_usage|memory|process_open_fds|process_network_(receive|transmit)_bytes_total)
+      - action: labeldrop
+        regex: (mp|juicefs_version|exported_instance)
 
 # ---------------------------------------------------------------------------
 # Alert rules — TIER 1: built only from metrics already scraped here, so this

@@ -17,32 +17,80 @@ data:
     {
       "uid": "jupyter-homes",
       "title": "JupyterHub homes (JuiceFS)",
-      "tags": ["storage", "jupyterhub", "juicefs"],
+      "tags": [
+        "storage",
+        "jupyterhub",
+        "juicefs"
+      ],
       "timezone": "browser",
       "schemaVersion": 39,
       "refresh": "5m",
-      "time": {"from": "now-7d", "to": "now"},
-      "templating": {"list": []},
-      "annotations": {"list": []},
+      "time": {
+        "from": "now-7d",
+        "to": "now"
+      },
+      "templating": {
+        "list": []
+      },
+      "annotations": {
+        "list": []
+      },
       "panels": [
         {
           "id": 1,
           "type": "bargauge",
           "title": "Quota used",
-          "gridPos": {"h": 10, "w": 12, "x": 0, "y": 0},
-          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {
+            "h": 10,
+            "w": 12,
+            "x": 0,
+            "y": 0
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
           "targets": [
-            {"refId": "A", "expr": "sort_desc(jupyter_home_used_bytes / jupyter_home_quota_bytes)", "legendFormat": "{{pvc}}", "instant": true}
+            {
+              "refId": "A",
+              "expr": "sort_desc(jupyter_home_used_bytes / jupyter_home_quota_bytes)",
+              "legendFormat": "{{pvc}}",
+              "instant": true
+            }
           ],
-          "options": {"orientation": "horizontal", "displayMode": "basic", "showUnfilled": true, "reduceOptions": {"calcs": ["lastNotNull"], "values": false}},
+          "options": {
+            "orientation": "horizontal",
+            "displayMode": "basic",
+            "showUnfilled": true,
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ],
+              "values": false
+            }
+          },
           "fieldConfig": {
             "defaults": {
-              "unit": "percentunit", "min": 0, "max": 1,
-              "thresholds": {"mode": "absolute", "steps": [
-                {"color": "green", "value": null},
-                {"color": "orange", "value": 0.9},
-                {"color": "red", "value": 0.98}
-              ]}
+              "unit": "percentunit",
+              "min": 0,
+              "max": 1,
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "orange",
+                    "value": 0.9
+                  },
+                  {
+                    "color": "red",
+                    "value": 0.98
+                  }
+                ]
+              }
             },
             "overrides": []
           }
@@ -51,27 +99,114 @@ data:
           "id": 2,
           "type": "table",
           "title": "Homes",
-          "gridPos": {"h": 10, "w": 12, "x": 12, "y": 0},
-          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {
+            "h": 10,
+            "w": 12,
+            "x": 12,
+            "y": 0
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
           "targets": [
-            {"refId": "A", "expr": "jupyter_home_used_bytes", "format": "table", "instant": true},
-            {"refId": "B", "expr": "jupyter_home_quota_bytes", "format": "table", "instant": true},
-            {"refId": "C", "expr": "jupyter_home_used_inodes", "format": "table", "instant": true}
+            {
+              "refId": "A",
+              "expr": "jupyter_home_used_bytes",
+              "format": "table",
+              "instant": true
+            },
+            {
+              "refId": "B",
+              "expr": "jupyter_home_quota_bytes",
+              "format": "table",
+              "instant": true
+            },
+            {
+              "refId": "C",
+              "expr": "jupyter_home_used_inodes",
+              "format": "table",
+              "instant": true
+            }
           ],
           "transformations": [
-            {"id": "merge", "options": {}},
-            {"id": "organize", "options": {
-              "excludeByName": {"Time": true, "__name__": true, "instance": true, "job": true, "namespace": true, "node": true, "service": true, "app": true, "pod": true},
-              "renameByName": {"pvc": "Home", "Value #A": "Used", "Value #B": "Quota", "Value #C": "Files"}
-            }},
-            {"id": "sortBy", "options": {"sort": [{"field": "Used", "desc": true}]}}
+            {
+              "id": "merge",
+              "options": {}
+            },
+            {
+              "id": "organize",
+              "options": {
+                "excludeByName": {
+                  "Time": true,
+                  "__name__": true,
+                  "instance": true,
+                  "job": true,
+                  "namespace": true,
+                  "node": true,
+                  "service": true,
+                  "app": true,
+                  "pod": true
+                },
+                "renameByName": {
+                  "pvc": "Home",
+                  "Value #A": "Used",
+                  "Value #B": "Quota",
+                  "Value #C": "Files"
+                }
+              }
+            },
+            {
+              "id": "sortBy",
+              "options": {
+                "sort": [
+                  {
+                    "field": "Used",
+                    "desc": true
+                  }
+                ]
+              }
+            }
           ],
           "fieldConfig": {
             "defaults": {},
             "overrides": [
-              {"matcher": {"id": "byName", "options": "Used"}, "properties": [{"id": "unit", "value": "bytes"}]},
-              {"matcher": {"id": "byName", "options": "Quota"}, "properties": [{"id": "unit", "value": "bytes"}]},
-              {"matcher": {"id": "byName", "options": "Files"}, "properties": [{"id": "unit", "value": "short"}]}
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Used"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "bytes"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Quota"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "bytes"
+                  }
+                ]
+              },
+              {
+                "matcher": {
+                  "id": "byName",
+                  "options": "Files"
+                },
+                "properties": [
+                  {
+                    "id": "unit",
+                    "value": "short"
+                  }
+                ]
+              }
             ]
           }
         },
@@ -79,13 +214,884 @@ data:
           "id": 3,
           "type": "timeseries",
           "title": "Used over time",
-          "gridPos": {"h": 10, "w": 24, "x": 0, "y": 10},
-          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "gridPos": {
+            "h": 10,
+            "w": 24,
+            "x": 0,
+            "y": 10
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
           "targets": [
-            {"refId": "A", "expr": "jupyter_home_used_bytes", "legendFormat": "{{pvc}}"}
+            {
+              "refId": "A",
+              "expr": "jupyter_home_used_bytes",
+              "legendFormat": "{{pvc}}"
+            }
           ],
-          "fieldConfig": {"defaults": {"unit": "bytes", "custom": {"fillOpacity": 0}}, "overrides": []},
-          "options": {"legend": {"displayMode": "table", "placement": "right", "calcs": ["lastNotNull", "max"]}, "tooltip": {"mode": "multi"}}
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes",
+              "custom": {
+                "fillOpacity": 0
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "right",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi"
+            }
+          }
+        },
+        {
+          "id": 100,
+          "type": "row",
+          "title": "JupyterHub",
+          "collapsed": false,
+          "gridPos": {
+            "x": 0,
+            "y": 20,
+            "w": 24,
+            "h": 1
+          },
+          "panels": []
+        },
+        {
+          "id": 101,
+          "type": "stat",
+          "title": "Running servers",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 21,
+            "w": 4,
+            "h": 4
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum(jupyterhub_running_servers)",
+              "legendFormat": ""
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {},
+            "overrides": []
+          },
+          "options": {
+            "colorMode": "none",
+            "graphMode": "none",
+            "textMode": "auto",
+            "justifyMode": "center",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            }
+          }
+        },
+        {
+          "id": 102,
+          "type": "stat",
+          "title": "Active users (24 h / 7 d / 30 d)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 4,
+            "y": 21,
+            "w": 8,
+            "h": 4
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "max by (period) (jupyterhub_active_users)",
+              "legendFormat": "{{period}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {},
+            "overrides": []
+          },
+          "options": {
+            "colorMode": "none",
+            "graphMode": "none",
+            "textMode": "value_and_name",
+            "justifyMode": "center",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            }
+          }
+        },
+        {
+          "id": 103,
+          "type": "stat",
+          "title": "Spawn p95 (24 h)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 21,
+            "w": 6,
+            "h": 4
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "histogram_quantile(0.95, sum by (le) (increase(jupyterhub_server_spawn_duration_seconds_bucket{status=\"success\"}[24h])))",
+              "legendFormat": ""
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "yellow",
+                    "value": 120
+                  },
+                  {
+                    "color": "red",
+                    "value": 300
+                  }
+                ]
+              },
+              "decimals": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "colorMode": "background",
+            "graphMode": "none",
+            "textMode": "auto",
+            "justifyMode": "center",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            }
+          },
+          "description": "Time from 'Start server' to the server answering. Image pulls on a fresh node and PVC provisioning dominate."
+        },
+        {
+          "id": 104,
+          "type": "stat",
+          "title": "Spawns not successful (24 h)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 18,
+            "y": 21,
+            "w": 6,
+            "h": 4
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum(increase(jupyterhub_server_spawn_duration_seconds_count{status!=\"success\"}[24h])) or vector(0)",
+              "legendFormat": ""
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "red",
+                    "value": 1
+                  }
+                ]
+              },
+              "decimals": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "colorMode": "background",
+            "graphMode": "none",
+            "textMode": "auto",
+            "justifyMode": "center",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            }
+          },
+          "description": "failure / throttled / too-many-users / already-pending. Failures: hub logs (`kubectl -n jupyter logs deploy/hub`)."
+        },
+        {
+          "id": 105,
+          "type": "timeseries",
+          "title": "Running servers",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 25,
+            "w": 12,
+            "h": 7
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum(jupyterhub_running_servers)",
+              "legendFormat": "servers"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "custom": {
+                "drawStyle": "line",
+                "fillOpacity": 10,
+                "showPoints": "never"
+              },
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 106,
+          "type": "timeseries",
+          "title": "Spawn duration p50 / p95 (1 h windows)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 25,
+            "w": 12,
+            "h": 7
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "histogram_quantile(0.5, sum by (le) (increase(jupyterhub_server_spawn_duration_seconds_bucket{status=\"success\"}[1h])))",
+              "legendFormat": "p50"
+            },
+            {
+              "refId": "B",
+              "expr": "histogram_quantile(0.95, sum by (le) (increase(jupyterhub_server_spawn_duration_seconds_bucket{status=\"success\"}[1h])))",
+              "legendFormat": "p95"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "custom": {
+                "drawStyle": "line",
+                "fillOpacity": 0,
+                "showPoints": "never"
+              },
+              "unit": "s",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "mean",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 110,
+          "type": "row",
+          "title": "JuiceFS metadata database (juicefs-pg)",
+          "collapsed": false,
+          "gridPos": {
+            "x": 0,
+            "y": 32,
+            "w": 24,
+            "h": 1
+          },
+          "panels": []
+        },
+        {
+          "id": 111,
+          "type": "stat",
+          "title": "Connections used",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 33,
+            "w": 6,
+            "h": 4
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum(pg_stat_activity_count{namespace=\"juicefs\"}) / max(pg_settings_max_connections{namespace=\"juicefs\"}) * 100",
+              "legendFormat": ""
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent",
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "yellow",
+                    "value": 50
+                  },
+                  {
+                    "color": "red",
+                    "value": 70
+                  }
+                ]
+              },
+              "decimals": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "colorMode": "background",
+            "graphMode": "none",
+            "textMode": "auto",
+            "justifyMode": "center",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            }
+          },
+          "description": "Every home mount holds ~25 connections. On 2026-09-13 saturation stalled every home. Alert fires at 70%."
+        },
+        {
+          "id": 112,
+          "type": "stat",
+          "title": "Database size",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 6,
+            "y": 33,
+            "w": 6,
+            "h": 4
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "pg_database_size_bytes{namespace=\"juicefs\", datname=\"juicefs\"}",
+              "legendFormat": ""
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes",
+              "decimals": 1
+            },
+            "overrides": []
+          },
+          "options": {
+            "colorMode": "none",
+            "graphMode": "none",
+            "textMode": "auto",
+            "justifyMode": "center",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            }
+          }
+        },
+        {
+          "id": 113,
+          "type": "timeseries",
+          "title": "Connections by state",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 33,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum by (state) (pg_stat_activity_count{namespace=\"juicefs\", datname=\"juicefs\"})",
+              "legendFormat": "{{state}}"
+            },
+            {
+              "refId": "B",
+              "expr": "max(pg_settings_max_connections{namespace=\"juicefs\"})",
+              "legendFormat": "max_connections"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "custom": {
+                "drawStyle": "line",
+                "fillOpacity": 0,
+                "showPoints": "never"
+              },
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 114,
+          "type": "timeseries",
+          "title": "Transactions / s (commit, rollback)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 37,
+            "w": 12,
+            "h": 4
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "rate(pg_stat_database_xact_commit{namespace=\"juicefs\", datname=\"juicefs\"}[5m])",
+              "legendFormat": "commit"
+            },
+            {
+              "refId": "B",
+              "expr": "rate(pg_stat_database_xact_rollback{namespace=\"juicefs\", datname=\"juicefs\"}[5m])",
+              "legendFormat": "rollback"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "custom": {
+                "drawStyle": "line",
+                "fillOpacity": 10,
+                "showPoints": "never"
+              },
+              "unit": "short",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "mean",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 120,
+          "type": "row",
+          "title": "Per-home JuiceFS mount activity (mounted homes only)",
+          "collapsed": false,
+          "gridPos": {
+            "x": 0,
+            "y": 41,
+            "w": 24,
+            "h": 1
+          },
+          "panels": []
+        },
+        {
+          "id": 121,
+          "type": "timeseries",
+          "title": "Metadata transactions / s by home",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 42,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "(sum by (pv) (rate(juicefs_transaction_durations_histogram_seconds_count[5m]))) * on (pv) group_left (claim) max by (pv, claim) (label_replace(label_replace(kube_persistentvolume_claim_ref, \"pv\", \"$1\", \"persistentvolume\", \"(.*)\"), \"claim\", \"$1\", \"name\", \"(.*)\"))",
+              "legendFormat": "{{claim}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "custom": {
+                "drawStyle": "line",
+                "fillOpacity": 0,
+                "showPoints": "never"
+              },
+              "unit": "short",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "mean",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "description": "Each is a round-trip to juicefs-pg. One home at ~1000/s exhausted its mount pod's ephemeral ports on 2026-11-25 (kubectl's ~/.kube/cache under a polling loop)."
+        },
+        {
+          "id": 122,
+          "type": "timeseries",
+          "title": "FUSE operations / s by home",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 42,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "(sum by (pv) (rate(juicefs_fuse_ops_total[5m]))) * on (pv) group_left (claim) max by (pv, claim) (label_replace(label_replace(kube_persistentvolume_claim_ref, \"pv\", \"$1\", \"persistentvolume\", \"(.*)\"), \"claim\", \"$1\", \"name\", \"(.*)\"))",
+              "legendFormat": "{{claim}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "custom": {
+                "drawStyle": "line",
+                "fillOpacity": 0,
+                "showPoints": "never"
+              },
+              "unit": "short",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "mean",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 123,
+          "type": "timeseries",
+          "title": "Read / write throughput by home",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 50,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "(sum by (pv) (rate(juicefs_fuse_read_size_bytes_sum[5m]))) * on (pv) group_left (claim) max by (pv, claim) (label_replace(label_replace(kube_persistentvolume_claim_ref, \"pv\", \"$1\", \"persistentvolume\", \"(.*)\"), \"claim\", \"$1\", \"name\", \"(.*)\"))",
+              "legendFormat": "{{claim}} read"
+            },
+            {
+              "refId": "B",
+              "expr": "(sum by (pv) (rate(juicefs_fuse_written_size_bytes_sum[5m]))) * on (pv) group_left (claim) max by (pv, claim) (label_replace(label_replace(kube_persistentvolume_claim_ref, \"pv\", \"$1\", \"persistentvolume\", \"(.*)\"), \"claim\", \"$1\", \"name\", \"(.*)\"))",
+              "legendFormat": "{{claim}} write"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "custom": {
+                "drawStyle": "line",
+                "fillOpacity": 0,
+                "showPoints": "never"
+              },
+              "unit": "Bps",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "mean",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 124,
+          "type": "timeseries",
+          "title": "Busiest FUSE operations (all homes)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 50,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "topk(8, sum by (method) (rate(juicefs_fuse_ops_total[5m])))",
+              "legendFormat": "{{method}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "custom": {
+                "drawStyle": "line",
+                "fillOpacity": 0,
+                "showPoints": "never"
+              },
+              "unit": "short",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "mean",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "description": "Which syscalls drive the load: lookup/getattr/open storms point at tools scanning many small files (caches, venvs, git)."
+        },
+        {
+          "id": 125,
+          "type": "timeseries",
+          "title": "Errors by home (I/O errors seen by the user, object-store errors)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 58,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "(sum by (pv) (increase(juicefs_fuse_ops_io_errors{errno=\"EIO\"}[10m]))) * on (pv) group_left (claim) max by (pv, claim) (label_replace(label_replace(kube_persistentvolume_claim_ref, \"pv\", \"$1\", \"persistentvolume\", \"(.*)\"), \"claim\", \"$1\", \"name\", \"(.*)\"))",
+              "legendFormat": "{{claim}} EIO to user"
+            },
+            {
+              "refId": "B",
+              "expr": "(sum by (pv) (increase(juicefs_object_request_errors[10m]))) * on (pv) group_left (claim) max by (pv, claim) (label_replace(label_replace(kube_persistentvolume_claim_ref, \"pv\", \"$1\", \"persistentvolume\", \"(.*)\"), \"claim\", \"$1\", \"name\", \"(.*)\"))",
+              "legendFormat": "{{claim}} object store"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "custom": {
+                "drawStyle": "line",
+                "fillOpacity": 0,
+                "showPoints": "never"
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "red",
+                    "value": 1
+                  }
+                ]
+              },
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "description": "EIO to user = a write or read failed in the notebook (the counter also counts ENOENT etc., which are normal lookups, so only errno=EIO is shown). Check the mount pod log for `cannot assign requested address` (port exhaustion) or juicefs-pg errors."
+        },
+        {
+          "id": 126,
+          "type": "timeseries",
+          "title": "Block cache hit rate by home",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 58,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "((sum by (pv) (rate(juicefs_blockcache_hits[15m]))) * on (pv) group_left (claim) max by (pv, claim) (label_replace(label_replace(kube_persistentvolume_claim_ref, \"pv\", \"$1\", \"persistentvolume\", \"(.*)\"), \"claim\", \"$1\", \"name\", \"(.*)\"))) / ((sum by (pv) (rate(juicefs_blockcache_hits[15m]) + rate(juicefs_blockcache_miss[15m]))) * on (pv) group_left (claim) max by (pv, claim) (label_replace(label_replace(kube_persistentvolume_claim_ref, \"pv\", \"$1\", \"persistentvolume\", \"(.*)\"), \"claim\", \"$1\", \"name\", \"(.*)\"))) * 100",
+              "legendFormat": "{{claim}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "custom": {
+                "drawStyle": "line",
+                "fillOpacity": 0,
+                "showPoints": "never"
+              },
+              "unit": "percent",
+              "min": 0,
+              "max": 100
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "mean"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
         }
       ]
     }
