@@ -17,68 +17,743 @@ data:
     {
       "uid": "node-host-health",
       "title": "Node Host Health",
-      "tags": ["node", "host"],
+      "tags": [
+        "node",
+        "host"
+      ],
       "timezone": "browser",
       "schemaVersion": 39,
       "refresh": "1m",
-      "time": { "from": "now-6h", "to": "now" },
-      "templating": { "list": [] },
-      "annotations": { "list": [] },
+      "time": {
+        "from": "now-6h",
+        "to": "now"
+      },
+      "templating": {
+        "list": [
+          {
+            "name": "node",
+            "label": "Node",
+            "type": "query",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "prometheus"
+            },
+            "query": {
+              "query": "label_values(node_uname_info, node)",
+              "refId": "node"
+            },
+            "definition": "label_values(node_uname_info, node)",
+            "refresh": 2,
+            "includeAll": true,
+            "multi": true,
+            "current": {
+              "text": "All",
+              "value": "$__all"
+            },
+            "sort": 1
+          }
+        ]
+      },
+      "annotations": {
+        "list": []
+      },
       "panels": [
         {
-          "id": 1, "type": "timeseries", "title": "CPU busy (%)",
-          "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
-          "targets": [ { "refId": "A", "expr": "100 - (avg by (node) (rate(node_cpu_seconds_total{mode=\"idle\"}[5m])) * 100)", "legendFormat": "{{node}}" } ],
-          "fieldConfig": { "defaults": { "unit": "percent", "min": 0, "max": 100, "custom": { "drawStyle": "line", "fillOpacity": 10 } }, "overrides": [] },
-          "options": { "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull","max"] } }
-        },
-        {
-          "id": 2, "type": "timeseries", "title": "Memory used (%)",
-          "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
-          "targets": [ { "refId": "A", "expr": "(1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100", "legendFormat": "{{node}}" } ],
-          "fieldConfig": { "defaults": { "unit": "percent", "min": 0, "max": 100, "custom": { "drawStyle": "line", "fillOpacity": 10 }, "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "yellow", "value": 80 }, { "color": "red", "value": 92 } ] } }, "overrides": [] },
-          "options": { "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull","max"] } }
-        },
-        {
-          "id": 3, "type": "timeseries", "title": "Load average",
-          "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+          "id": 1,
+          "type": "timeseries",
+          "title": "CPU busy (%)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 0,
+            "y": 0
+          },
           "targets": [
-            { "refId": "A", "expr": "node_load1", "legendFormat": "{{node}} 1m" },
-            { "refId": "B", "expr": "node_load5", "legendFormat": "{{node}} 5m" },
-            { "refId": "C", "expr": "node_load15", "legendFormat": "{{node}} 15m" }
+            {
+              "refId": "A",
+              "expr": "100 - (avg by (node) (rate(node_cpu_seconds_total{node=~\"$node\", mode=\"idle\"}[5m])) * 100)",
+              "legendFormat": "{{node}}"
+            }
           ],
-          "fieldConfig": { "defaults": { "unit": "short", "min": 0, "custom": { "drawStyle": "line", "fillOpacity": 0 } }, "overrides": [] },
-          "options": { "legend": { "displayMode": "list", "placement": "bottom", "calcs": [] } }
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent",
+              "min": 0,
+              "max": 100,
+              "custom": {
+                "drawStyle": "line",
+                "fillOpacity": 10
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            }
+          }
         },
         {
-          "id": 4, "type": "timeseries", "title": "Filesystem used (%) — real mounts",
-          "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
-          "targets": [ { "refId": "A", "expr": "100 - (node_filesystem_avail_bytes{fstype=~\"ext4|xfs|zfs|btrfs\"} / node_filesystem_size_bytes{fstype=~\"ext4|xfs|zfs|btrfs\"} * 100)", "legendFormat": "{{node}} {{mountpoint}}" } ],
-          "fieldConfig": { "defaults": { "unit": "percent", "min": 0, "max": 100, "custom": { "drawStyle": "line", "fillOpacity": 10 }, "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "yellow", "value": 80 }, { "color": "red", "value": 90 } ] } }, "overrides": [] },
-          "options": { "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull"] } }
-        },
-        {
-          "id": 5, "type": "stat", "title": "Root filesystem free",
-          "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "gridPos": { "h": 6, "w": 12, "x": 0, "y": 16 },
-          "targets": [ { "refId": "A", "expr": "node_filesystem_avail_bytes{mountpoint=\"/\"}", "legendFormat": "{{node}} /" } ],
-          "fieldConfig": { "defaults": { "unit": "bytes", "thresholds": { "mode": "absolute", "steps": [ { "color": "red", "value": null }, { "color": "yellow", "value": 50000000000 }, { "color": "green", "value": 200000000000 } ] } }, "overrides": [] },
-          "options": { "colorMode": "value", "graphMode": "area", "reduceOptions": { "calcs": ["lastNotNull"] } }
-        },
-        {
-          "id": 6, "type": "timeseries", "title": "Network throughput (per NIC, excl. lo)",
-          "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "gridPos": { "h": 6, "w": 12, "x": 12, "y": 16 },
+          "id": 2,
+          "type": "timeseries",
+          "title": "Memory used (%)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 0
+          },
           "targets": [
-            { "refId": "A", "expr": "rate(node_network_receive_bytes_total{device!~\"lo|veth.*|cali.*|cilium.*|lxc.*|cni.*|flannel.*|docker.*|br-.*|tunl.*|dummy.*|kube.*\"}[5m])", "legendFormat": "{{node}} {{device}} rx" },
-            { "refId": "B", "expr": "rate(node_network_transmit_bytes_total{device!~\"lo|veth.*|cali.*|cilium.*|lxc.*|cni.*|flannel.*|docker.*|br-.*|tunl.*|dummy.*|kube.*\"}[5m])", "legendFormat": "{{node}} {{device}} tx" }
+            {
+              "refId": "A",
+              "expr": "(1 - (node_memory_MemAvailable_bytes{node=~\"$node\"} / node_memory_MemTotal_bytes{node=~\"$node\"})) * 100",
+              "legendFormat": "{{node}}"
+            }
           ],
-          "fieldConfig": { "defaults": { "unit": "Bps", "custom": { "drawStyle": "line", "fillOpacity": 0 } }, "overrides": [] },
-          "options": { "legend": { "displayMode": "list", "placement": "bottom", "calcs": [] } }
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent",
+              "min": 0,
+              "max": 100,
+              "custom": {
+                "drawStyle": "line",
+                "fillOpacity": 10
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "yellow",
+                    "value": 80
+                  },
+                  {
+                    "color": "red",
+                    "value": 92
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            }
+          }
+        },
+        {
+          "id": 3,
+          "type": "timeseries",
+          "title": "Load average",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 0,
+            "y": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "node_load1{node=~\"$node\"}",
+              "legendFormat": "{{node}} 1m"
+            },
+            {
+              "refId": "B",
+              "expr": "node_load5{node=~\"$node\"}",
+              "legendFormat": "{{node}} 5m"
+            },
+            {
+              "refId": "C",
+              "expr": "node_load15{node=~\"$node\"}",
+              "legendFormat": "{{node}} 15m"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "min": 0,
+              "custom": {
+                "drawStyle": "line",
+                "fillOpacity": 0
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "calcs": []
+            }
+          }
+        },
+        {
+          "id": 4,
+          "type": "timeseries",
+          "title": "Filesystem used (%) — real mounts",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 8,
+            "w": 12,
+            "x": 12,
+            "y": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "100 - (node_filesystem_avail_bytes{node=~\"$node\", fstype=~\"ext4|xfs|zfs|btrfs\"} / node_filesystem_size_bytes{node=~\"$node\", fstype=~\"ext4|xfs|zfs|btrfs\"} * 100)",
+              "legendFormat": "{{node}} {{mountpoint}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent",
+              "min": 0,
+              "max": 100,
+              "custom": {
+                "drawStyle": "line",
+                "fillOpacity": 10
+              },
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "yellow",
+                    "value": 80
+                  },
+                  {
+                    "color": "red",
+                    "value": 90
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull"
+              ]
+            }
+          }
+        },
+        {
+          "id": 5,
+          "type": "stat",
+          "title": "Root filesystem free",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 6,
+            "w": 12,
+            "x": 0,
+            "y": 16
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "node_filesystem_avail_bytes{node=~\"$node\", mountpoint=\"/\"}",
+              "legendFormat": "{{node}} /"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes",
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "red",
+                    "value": null
+                  },
+                  {
+                    "color": "yellow",
+                    "value": 50000000000
+                  },
+                  {
+                    "color": "green",
+                    "value": 200000000000
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "colorMode": "value",
+            "graphMode": "area",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            }
+          }
+        },
+        {
+          "id": 6,
+          "type": "timeseries",
+          "title": "Network throughput (per NIC, excl. lo)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "h": 6,
+            "w": 12,
+            "x": 12,
+            "y": 16
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "rate(node_network_receive_bytes_total{node=~\"$node\", device!~\"lo|veth.*|cali.*|cilium.*|lxc.*|cni.*|flannel.*|docker.*|br-.*|tunl.*|dummy.*|kube.*\"}[5m])",
+              "legendFormat": "{{node}} {{device}} rx"
+            },
+            {
+              "refId": "B",
+              "expr": "rate(node_network_transmit_bytes_total{node=~\"$node\", device!~\"lo|veth.*|cali.*|cilium.*|lxc.*|cni.*|flannel.*|docker.*|br-.*|tunl.*|dummy.*|kube.*\"}[5m])",
+              "legendFormat": "{{node}} {{device}} tx"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "Bps",
+              "custom": {
+                "drawStyle": "line",
+                "fillOpacity": 0
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "list",
+              "placement": "bottom",
+              "calcs": []
+            }
+          }
+        },
+        {
+          "id": 7,
+          "type": "timeseries",
+          "title": "CPU pressure: time some task waited for CPU (%)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 22,
+            "w": 8,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "rate(node_pressure_cpu_waiting_seconds_total{node=~\"$node\"}[5m]) * 100",
+              "legendFormat": "{{node}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "custom": {
+                "drawStyle": "line",
+                "fillOpacity": 0,
+                "showPoints": "never"
+              },
+              "unit": "percent",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "mean",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "description": "Linux PSI. High = more runnable work than cores (oversubscribed node), even when CPU busy % looks merely high."
+        },
+        {
+          "id": 8,
+          "type": "timeseries",
+          "title": "Memory pressure: time ALL tasks stalled on memory (%)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 8,
+            "y": 22,
+            "w": 8,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "rate(node_pressure_memory_stalled_seconds_total{node=~\"$node\"}[5m]) * 100",
+              "legendFormat": "{{node}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "custom": {
+                "drawStyle": "line",
+                "fillOpacity": 0,
+                "showPoints": "never"
+              },
+              "unit": "percent",
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "red",
+                    "value": 10
+                  }
+                ]
+              },
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "mean",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "description": "PSI 'full': nothing could run because of reclaim/swap. Anything sustained above a few % precedes OOM kills or a wedged node."
+        },
+        {
+          "id": 9,
+          "type": "timeseries",
+          "title": "I/O pressure: time ALL tasks stalled on I/O (%)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 16,
+            "y": 22,
+            "w": 8,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "rate(node_pressure_io_stalled_seconds_total{node=~\"$node\"}[5m]) * 100",
+              "legendFormat": "{{node}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "custom": {
+                "drawStyle": "line",
+                "fillOpacity": 0,
+                "showPoints": "never"
+              },
+              "unit": "percent",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "mean",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "description": "PSI 'full' for I/O. Sustained = a slow disk (HDD/QLC) is stalling the whole node. See Storage > Disk busy."
+        },
+        {
+          "id": 10,
+          "type": "timeseries",
+          "title": "CPU / SoC temperature (hottest sensor)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 30,
+            "w": 8,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "max by (node) (node_hwmon_temp_celsius{chip=\"pci0000:00_0000:00:18_3\", node=~\"$node\"}) or max by (node) (node_hwmon_temp_celsius{chip=~\"thermal_thermal_zone.*\", node=~\"nimbus.*\", node=~\"$node\"})",
+              "legendFormat": "{{node}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "custom": {
+                "drawStyle": "line",
+                "fillOpacity": 0,
+                "showPoints": "never"
+              },
+              "unit": "celsius",
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "yellow",
+                    "value": 85
+                  },
+                  {
+                    "color": "red",
+                    "value": 95
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "description": "AMD k10temp (cirrus, thelio) or the GB10 SoC thermal zones (nimbus*). Gb10SocHot alerts at 95 °C."
+        },
+        {
+          "id": 11,
+          "type": "timeseries",
+          "title": "NIC temperature (ConnectX on GB10s)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 8,
+            "y": 30,
+            "w": 8,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "max by (node) (node_hwmon_temp_celsius{chip=~\".*0000:01:00_.*\", node=~\"$node\"})",
+              "legendFormat": "{{node}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "custom": {
+                "drawStyle": "line",
+                "fillOpacity": 0,
+                "showPoints": "never"
+              },
+              "unit": "celsius"
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "description": "mlx5 ASIC sensor, hottest port per node."
+        },
+        {
+          "id": 12,
+          "type": "timeseries",
+          "title": "Fan speed",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 16,
+            "y": 30,
+            "w": 8,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "node_hwmon_fan_rpm{node=~\"$node\"} unless on (node, chip, sensor) (max_over_time(node_hwmon_fan_rpm[30d]) == 0)",
+              "legendFormat": "{{node}} {{chip}} {{sensor}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "custom": {
+                "drawStyle": "line",
+                "fillOpacity": 0,
+                "showPoints": "never"
+              },
+              "unit": "rotrpm",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "min"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "description": "Only nodes whose fans are visible to Linux (cirrus via system76_io). A fan at 0 under load is a failed fan. Headers that have not spun in 30 days (empty headers) are hidden."
+        },
+        {
+          "id": 13,
+          "type": "stat",
+          "title": "ECC memory errors (in time range)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 38,
+            "w": 24,
+            "h": 4
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "increase(node_edac_correctable_errors_total{node=~\"$node\"}[$__range])",
+              "legendFormat": "{{node}} correctable"
+            },
+            {
+              "refId": "B",
+              "expr": "increase(node_edac_uncorrectable_errors_total{node=~\"$node\"}[$__range])",
+              "legendFormat": "{{node}} UNCORRECTABLE"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "orange",
+                    "value": 1
+                  }
+                ]
+              },
+              "decimals": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "colorMode": "background",
+            "graphMode": "none",
+            "textMode": "value_and_name",
+            "justifyMode": "center",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            },
+            "text": {
+              "titleSize": 14,
+              "valueSize": 20
+            }
+          },
+          "description": "EDAC counters, only on nodes with ECC RAM (cirrus). A few correctables are normal; a rising count points to a DIMM going bad; any uncorrectable is serious."
         }
       ]
     }

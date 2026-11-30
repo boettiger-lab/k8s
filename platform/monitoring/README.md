@@ -67,17 +67,32 @@ the chart's insecure default — this is a public ingress). Retrieve it:
 - **Datasource** (Prometheus, uid `prometheus`) is provisioned as code in
   `grafana-values.yaml`.
 - **Dashboards as code:** any ConfigMap in `monitoring` labelled
-  `grafana_dashboard: "1"` is auto-loaded by the sidecar. Five ship here, all
+  `grafana_dashboard: "1"` is auto-loaded by the sidecar. All that ship here are
   **tuned to this cluster's metric labels so they show data** — the community
   dashboards 1860 (node) / 12239 (DCGM) assume different `job` labels and render
   No Data:
+  - `grafana-dashboard-overview.yaml` — **Cluster Overview**, the Grafana **home
+    page** (`default_home_dashboard_path` in `grafana-values.yaml`): alerts
+    firing/pending, node Ready/cordoned/pressure, pods stuck 10+ min, workloads
+    short of replicas, backup age, soonest cert expiry, Released PVs.
+  - `grafana-dashboard-storage.yaml` — **Storage**: ZFS pool state, free and
+    30-day projection, other filesystems, fullest PVCs, disk busy/throughput,
+    ARC, sanoid snapshot age, Released PVs.
+  - `grafana-dashboard-ingress.yaml` — **Public Ingress (Traefik)**: requests,
+    status classes, 5xx and p95 latency per service (Traefik's top bucket is
+    5 s, so 5 means 5 s or more).
+  - `grafana-dashboard-vllm.yaml` — **vLLM Serving**: per-model running/waiting,
+    KV cache, tokens/s, TTFT, inter-token and end-to-end latency, prefix-cache
+    hits, preemptions.
+  - `grafana-dashboard-homes.yaml` — **JupyterHub homes (JuiceFS)**.
   - `grafana-dashboard-cluster.yaml` — **Cluster Nodes**: per-node UP/DOWN via
     `up{job="kubernetes-nodes"}` (stays red when a node is unreachable, unlike
     node-exporter metrics that just vanish) + up/down history.
   - `grafana-dashboard-smart.yaml` — **Drive Health (SMART)**: NVMe wear %, temp,
     spare, errors, SATA attributes.
   - `grafana-dashboard-node.yaml` — **Node Host Health**: CPU, memory, load,
-    filesystem, physical-NIC network.
+    filesystem, physical-NIC network, PSI pressure (CPU/memory/IO), CPU/SoC and
+    NIC temperature, fans, ECC errors.
   - `grafana-dashboard-gpu.yaml` — **GPU (DCGM)**: per-GPU util, power, temp,
     framebuffer (aggregated `by (gpu, Hostname)` to collapse pod attribution).
   - `grafana-dashboard-rustfs.yaml` — **Object store (rustfs-s3)**: stored

@@ -1,0 +1,768 @@
+# Storage dashboard (as-code): ZFS pool state/free/trend, other filesystems,
+# PVC fill, disk busy/throughput, ARC, sanoid snapshot age, Released PVs.
+# node-exporter has no pool-size metric, so pools are shown as FREE bytes (the
+# root dataset's avail), matching the ZfsPoolLowFree alert in prometheus-values.yaml.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboard-storage
+  namespace: monitoring
+  labels:
+    grafana_dashboard: "1"
+  annotations:
+    grafana_folder: "Storage"
+data:
+  storage.json: |
+    {
+      "uid": "storage",
+      "title": "Storage",
+      "tags": [
+        "storage",
+        "zfs",
+        "disks"
+      ],
+      "timezone": "browser",
+      "schemaVersion": 39,
+      "refresh": "5m",
+      "time": {
+        "from": "now-7d",
+        "to": "now"
+      },
+      "templating": {
+        "list": [
+          {
+            "name": "node",
+            "label": "Node",
+            "type": "query",
+            "datasource": {
+              "type": "prometheus",
+              "uid": "prometheus"
+            },
+            "query": {
+              "query": "label_values(node_uname_info, node)",
+              "refId": "node"
+            },
+            "definition": "label_values(node_uname_info, node)",
+            "refresh": 2,
+            "includeAll": true,
+            "multi": true,
+            "current": {
+              "text": "All",
+              "value": "$__all"
+            },
+            "sort": 1
+          }
+        ]
+      },
+      "annotations": {
+        "list": []
+      },
+      "panels": [
+        {
+          "id": 1,
+          "type": "stat",
+          "title": "ZFS pool state",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 0,
+            "w": 10,
+            "h": 5
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "max by (node, zpool) (node_zfs_zpool_state{state!=\"online\", node=~\"$node\"})",
+              "legendFormat": "{{node}} {{zpool}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "red",
+                    "value": 1
+                  }
+                ]
+              },
+              "mappings": [
+                {
+                  "type": "value",
+                  "options": {
+                    "0": {
+                      "text": "ONLINE",
+                      "color": "green"
+                    },
+                    "1": {
+                      "text": "NOT ONLINE",
+                      "color": "red"
+                    }
+                  }
+                }
+              ]
+            },
+            "overrides": []
+          },
+          "options": {
+            "colorMode": "background",
+            "graphMode": "none",
+            "textMode": "value_and_name",
+            "justifyMode": "center",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            },
+            "text": {
+              "titleSize": 14,
+              "valueSize": 18
+            }
+          },
+          "description": "Anything but online (degraded, faulted, suspended, ...) is a lost disk or worse: `zpool status -x` on the node. Alert: ZfsPoolNotOnline."
+        },
+        {
+          "id": 2,
+          "type": "stat",
+          "title": "ZFS pool free now",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 10,
+            "y": 0,
+            "w": 14,
+            "h": 5
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "max by (node, device) (node_filesystem_avail_bytes{fstype=\"zfs\", mountpoint=~\"/(tank|nvme|openebs-zpool)\", node=~\"$node\"})",
+              "legendFormat": "{{node}} {{device}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes",
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "red",
+                    "value": null
+                  },
+                  {
+                    "color": "yellow",
+                    "value": 1099511627776
+                  },
+                  {
+                    "color": "green",
+                    "value": 2199023255552
+                  }
+                ]
+              },
+              "decimals": 1
+            },
+            "overrides": []
+          },
+          "options": {
+            "colorMode": "background",
+            "graphMode": "none",
+            "textMode": "value_and_name",
+            "justifyMode": "center",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            },
+            "text": {
+              "titleSize": 14,
+              "valueSize": 22
+            }
+          },
+          "description": "Free space in each pool, read from its root dataset (avail of the root dataset = free in the pool). Alert ZfsPoolLowFree fires under 1 TiB."
+        },
+        {
+          "id": 3,
+          "type": "timeseries",
+          "title": "ZFS pool free over time",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 5,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "max by (node, device) (node_filesystem_avail_bytes{fstype=\"zfs\", mountpoint=~\"/(tank|nvme|openebs-zpool)\", node=~\"$node\"})",
+              "legendFormat": "{{node}} {{device}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "custom": {
+                "drawStyle": "line",
+                "fillOpacity": 0,
+                "showPoints": "never"
+              },
+              "unit": "bytes",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull",
+                "min"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 4,
+          "type": "bargauge",
+          "title": "Projected pool free in 30 days (7-day trend)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 5,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "predict_linear(max by (node, device) (node_filesystem_avail_bytes{fstype=\"zfs\", mountpoint=~\"/(tank|nvme|openebs-zpool)\", node=~\"$node\"})[7d:1h], 30 * 86400)",
+              "legendFormat": "{{node}} {{device}}",
+              "instant": true,
+              "range": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes",
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "red",
+                    "value": null
+                  },
+                  {
+                    "color": "yellow",
+                    "value": 1099511627776
+                  },
+                  {
+                    "color": "green",
+                    "value": 2199023255552
+                  }
+                ]
+              },
+              "min": 0,
+              "decimals": 1
+            },
+            "overrides": []
+          },
+          "options": {
+            "orientation": "horizontal",
+            "displayMode": "basic",
+            "showUnfilled": true,
+            "valueMode": "color",
+            "namePlacement": "left",
+            "minVizHeight": 18,
+            "maxVizHeight": 26,
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            }
+          },
+          "description": "Linear extrapolation of the last 7 days of free space. Red = the pool would be under 1 TiB (or full) within a month at this rate. Big one-off copies skew it for a week."
+        },
+        {
+          "id": 5,
+          "type": "bargauge",
+          "title": "Other filesystems used (root, /boot, /scratch)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 13,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "max by (node, mountpoint) (100 * (1 - node_filesystem_avail_bytes{fstype=~\"ext4|xfs|btrfs\", node=~\"$node\"} / node_filesystem_size_bytes{fstype=~\"ext4|xfs|btrfs\", node=~\"$node\"}))",
+              "legendFormat": "{{node}} {{mountpoint}}",
+              "instant": true,
+              "range": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent",
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "yellow",
+                    "value": 80
+                  },
+                  {
+                    "color": "red",
+                    "value": 90
+                  }
+                ]
+              },
+              "min": 0,
+              "max": 100,
+              "decimals": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "orientation": "horizontal",
+            "displayMode": "basic",
+            "showUnfilled": true,
+            "valueMode": "color",
+            "namePlacement": "left",
+            "minVizHeight": 18,
+            "maxVizHeight": 26,
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            }
+          }
+        },
+        {
+          "id": 6,
+          "type": "bargauge",
+          "title": "Most-full PVCs (homes excluded: see Homes dashboard)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 13,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "topk(12, max by (namespace, persistentvolumeclaim) (kubelet_volume_stats_used_bytes{persistentvolumeclaim!~\"claim-.*\"} / kubelet_volume_stats_capacity_bytes{persistentvolumeclaim!~\"claim-.*\"}) * 100)",
+              "legendFormat": "{{namespace}}/{{persistentvolumeclaim}}",
+              "instant": true,
+              "range": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent",
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "yellow",
+                    "value": 80
+                  },
+                  {
+                    "color": "red",
+                    "value": 90
+                  }
+                ]
+              },
+              "min": 0,
+              "max": 100,
+              "decimals": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "orientation": "horizontal",
+            "displayMode": "basic",
+            "showUnfilled": true,
+            "valueMode": "color",
+            "namePlacement": "left",
+            "minVizHeight": 18,
+            "maxVizHeight": 26,
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            }
+          },
+          "description": "Kubelet volume stats: only volumes a running pod has mounted, and only drivers that report usage."
+        },
+        {
+          "id": 7,
+          "type": "timeseries",
+          "title": "Disk busy (% of time with I/O in flight)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 21,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "topk(10, max by (node, device) (rate(node_disk_io_time_seconds_total{device!~\"dm-.*|loop.*|zd.*\", node=~\"$node\"}[5m])) * 100)",
+              "legendFormat": "{{node}} {{device}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "custom": {
+                "drawStyle": "line",
+                "fillOpacity": 0,
+                "showPoints": "never"
+              },
+              "unit": "percent",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "mean",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "description": "Top 10 disks. Near 100% for long stretches = that disk is the bottleneck (HDDs and QLC get there first)."
+        },
+        {
+          "id": 8,
+          "type": "timeseries",
+          "title": "Disk throughput (read + write)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 21,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "topk(10, sum by (node, device) (rate(node_disk_read_bytes_total{device!~\"dm-.*|loop.*|zd.*\", node=~\"$node\"}[5m]) + rate(node_disk_written_bytes_total{device!~\"dm-.*|loop.*|zd.*\", node=~\"$node\"}[5m])))",
+              "legendFormat": "{{node}} {{device}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "custom": {
+                "drawStyle": "line",
+                "fillOpacity": 0,
+                "showPoints": "never"
+              },
+              "unit": "Bps",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "mean",
+                "max"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 9,
+          "type": "timeseries",
+          "title": "ZFS ARC size vs max",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 29,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "max by (node) (node_zfs_arc_size{node=~\"$node\"})",
+              "legendFormat": "{{node}} ARC"
+            },
+            {
+              "refId": "B",
+              "expr": "max by (node) (node_zfs_arc_c_max{node=~\"$node\"})",
+              "legendFormat": "{{node}} max"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "custom": {
+                "drawStyle": "line",
+                "fillOpacity": 0,
+                "showPoints": "never"
+              },
+              "unit": "bytes",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "lastNotNull"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          },
+          "description": "ZFS read cache in RAM. It shrinks under memory pressure; that RAM counts as used on the Node dashboard but is given back on demand."
+        },
+        {
+          "id": 10,
+          "type": "timeseries",
+          "title": "ZFS ARC hit rate",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 29,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum by (node) (rate(node_zfs_arc_hits{node=~\"$node\"}[15m])) / (sum by (node) (rate(node_zfs_arc_hits{node=~\"$node\"}[15m])) + sum by (node) (rate(node_zfs_arc_misses{node=~\"$node\"}[15m]))) * 100",
+              "legendFormat": "{{node}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "custom": {
+                "drawStyle": "line",
+                "fillOpacity": 0,
+                "showPoints": "never"
+              },
+              "unit": "percent",
+              "max": 100
+            },
+            "overrides": []
+          },
+          "options": {
+            "legend": {
+              "displayMode": "table",
+              "placement": "bottom",
+              "calcs": [
+                "mean",
+                "min"
+              ]
+            },
+            "tooltip": {
+              "mode": "multi",
+              "sort": "desc"
+            }
+          }
+        },
+        {
+          "id": 11,
+          "type": "bargauge",
+          "title": "Hours since newest sanoid snapshot (cirrus datasets)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 37,
+            "w": 12,
+            "h": 7
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "(time() - max by (dataset) (zfs_snapshot_newest_timestamp_seconds)) / 3600",
+              "legendFormat": "{{dataset}}",
+              "instant": true,
+              "range": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "h",
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "yellow",
+                    "value": 25
+                  },
+                  {
+                    "color": "red",
+                    "value": 26
+                  }
+                ]
+              },
+              "min": 0,
+              "max": 48,
+              "decimals": 1
+            },
+            "overrides": []
+          },
+          "options": {
+            "orientation": "horizontal",
+            "displayMode": "basic",
+            "showUnfilled": true,
+            "valueMode": "color",
+            "namePlacement": "left",
+            "minVizHeight": 18,
+            "maxVizHeight": 26,
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            }
+          },
+          "description": "Written by the host sanoid timer to the textfile collector. Alert ZfsSnapshotStale at 26 h."
+        },
+        {
+          "id": 12,
+          "type": "table",
+          "title": "Released PersistentVolumes (data kept, claim gone)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 37,
+            "w": 12,
+            "h": 7
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "max by (persistentvolume, storageclass) (kube_persistentvolume_info * on (persistentvolume) group_left () (kube_persistentvolume_status_phase{phase=\"Released\"} == 1))",
+              "legendFormat": "",
+              "instant": true,
+              "range": false,
+              "format": "table"
+            }
+          ],
+          "transformations": [
+            {
+              "id": "merge",
+              "options": {}
+            },
+            {
+              "id": "filterFieldsByName",
+              "options": {
+                "include": {
+                  "names": [
+                    "persistentvolume",
+                    "storageclass"
+                  ]
+                }
+              }
+            },
+            {
+              "id": "organize",
+              "options": {
+                "indexByName": {
+                  "persistentvolume": 0,
+                  "storageclass": 1
+                },
+                "renameByName": {
+                  "persistentvolume": "PersistentVolume",
+                  "storageclass": "StorageClass"
+                }
+              }
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "noValue": "None"
+            },
+            "overrides": []
+          },
+          "options": {
+            "showHeader": true,
+            "cellHeight": "sm",
+            "footer": {
+              "show": false
+            }
+          },
+          "description": "Retain-policy volumes whose PVC was deleted. They still use disk. `kubectl get pv <name> -o yaml` to see what claimed it, then delete if unneeded."
+        }
+      ]
+    }

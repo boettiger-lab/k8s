@@ -63,6 +63,17 @@ grafana.ini:
     root_url: https://grafana-cirrus.carlboettiger.info
   auth.anonymous:
     enabled: false
+  # Land on the Cluster Overview (grafana-dashboard-overview.yaml). It has no
+  # grafana_folder annotation, so the sidecar writes it to the root of
+  # /tmp/dashboards; give it a folder and this path must change too.
+  dashboards:
+    default_home_dashboard_path: /tmp/dashboards/overview.json
+
+# Recreate, not RollingUpdate: the grafana PVC is openebs-zfs (RWO), which
+# refuses a second mount, so a rolling update's new pod hangs in Init forever
+# while the old one holds the volume.
+deploymentStrategy:
+  type: Recreate
 
 resources:
   requests:
