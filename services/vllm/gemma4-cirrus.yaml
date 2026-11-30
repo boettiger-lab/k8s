@@ -36,7 +36,7 @@ spec:
         - name: HUGGING_FACE_HUB_TOKEN
           valueFrom:
             secretKeyRef:
-              name: vllm-huggingface-token
+              name: huggingface-token
               key: token
         - name: VLLM_API_KEY
           valueFrom:
