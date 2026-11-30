@@ -1,0 +1,946 @@
+# Cluster Overview (as-code) -- the "is anything wrong right now?" page, set as
+# Grafana's home dashboard (grafana-values.yaml, default_home_dashboard_path).
+# Everything comes from metrics already scraped: ALERTS, kube-state-metrics (its
+# seven-metric allowlist in prometheus-values.yaml) and cert-manager. Uses the
+# OBJECT's labels (namespace/pod/deployment), never KSM's own `node` label
+# except on node-level series, where it is the node the object describes.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboard-overview
+  namespace: monitoring
+  labels:
+    grafana_dashboard: "1"
+data:
+  overview.json: |
+    {
+      "uid": "cluster-overview",
+      "title": "Cluster Overview",
+      "tags": [
+        "cluster",
+        "overview",
+        "health"
+      ],
+      "timezone": "browser",
+      "schemaVersion": 39,
+      "refresh": "1m",
+      "time": {
+        "from": "now-6h",
+        "to": "now"
+      },
+      "templating": {
+        "list": []
+      },
+      "annotations": {
+        "list": []
+      },
+      "panels": [
+        {
+          "id": 1,
+          "type": "stat",
+          "title": "Alerts firing",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 0,
+            "w": 3,
+            "h": 4
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "count(ALERTS{alertstate=\"firing\"}) or vector(0)",
+              "legendFormat": ""
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "red",
+                    "value": 1
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "colorMode": "background",
+            "graphMode": "none",
+            "textMode": "auto",
+            "justifyMode": "center",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            },
+            "text": {
+              "titleSize": 13,
+              "valueSize": 30
+            }
+          },
+          "description": "Alertmanager rules currently firing (these also go to Slack). Listed in the table below."
+        },
+        {
+          "id": 2,
+          "type": "stat",
+          "title": "Alerts pending",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 3,
+            "y": 0,
+            "w": 3,
+            "h": 4
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "count(ALERTS{alertstate=\"pending\"}) or vector(0)",
+              "legendFormat": ""
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "yellow",
+                    "value": 1
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "colorMode": "background",
+            "graphMode": "none",
+            "textMode": "auto",
+            "justifyMode": "center",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            },
+            "text": {
+              "titleSize": 13,
+              "valueSize": 30
+            }
+          },
+          "description": "Rule condition true but not yet held for its `for:` window. Often clears by itself."
+        },
+        {
+          "id": 3,
+          "type": "stat",
+          "title": "Nodes not OK",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 6,
+            "y": 0,
+            "w": 3,
+            "h": 4
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "count(max by (node) (label_replace(0 * max by (node) (kube_node_status_condition{condition=\"Ready\"}), \"c\", \"base\", \"\", \"\") or label_replace(clamp_max(sum by (node) (kube_node_status_condition{condition=~\".+Pressure\", status=\"true\"}), 1), \"c\", \"pressure\", \"\", \"\") or label_replace(2 * count by (node) (kube_node_spec_taint{key=\"node.kubernetes.io/unschedulable\"}), \"c\", \"cordon\", \"\", \"\") or label_replace(3 * (1 - max by (node) (kube_node_status_condition{condition=\"Ready\", status=\"true\"})), \"c\", \"notready\", \"\", \"\")) > 0) or vector(0)",
+              "legendFormat": ""
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "red",
+                    "value": 1
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "colorMode": "background",
+            "graphMode": "none",
+            "textMode": "auto",
+            "justifyMode": "center",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            },
+            "text": {
+              "titleSize": 13,
+              "valueSize": 30
+            }
+          },
+          "description": "Nodes NotReady, cordoned, or under memory/disk/PID pressure. Per-node detail in the row below."
+        },
+        {
+          "id": 4,
+          "type": "stat",
+          "title": "Pods stuck > 10 min",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 9,
+            "y": 0,
+            "w": 3,
+            "h": 4
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "count(max by (namespace, pod, reason) (min_over_time(kube_pod_container_status_waiting_reason[10m]) == 1) or label_replace(max by (namespace, pod) (min_over_time(kube_pod_status_unschedulable[10m]) == 1), \"reason\", \"Unschedulable\", \"\", \"\")) or vector(0)",
+              "legendFormat": ""
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "red",
+                    "value": 1
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "colorMode": "background",
+            "graphMode": "none",
+            "textMode": "auto",
+            "justifyMode": "center",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            },
+            "text": {
+              "titleSize": 13,
+              "valueSize": 30
+            }
+          },
+          "description": "Containers waiting (CrashLoopBackOff, ImagePullBackOff, ContainerCreating, ...) or pods unschedulable for 10+ minutes."
+        },
+        {
+          "id": 5,
+          "type": "stat",
+          "title": "Workloads short",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 0,
+            "w": 3,
+            "h": 4
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "count(label_replace(max by (namespace, deployment) (kube_deployment_spec_replicas) - max by (namespace, deployment) (kube_deployment_status_replicas_available) > 0, \"workload\", \"deploy/$1\", \"deployment\", \"(.*)\") or label_replace(max by (namespace, statefulset) (kube_statefulset_replicas) - max by (namespace, statefulset) (kube_statefulset_status_replicas_ready) > 0, \"workload\", \"sts/$1\", \"statefulset\", \"(.*)\")) or vector(0)",
+              "legendFormat": ""
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "red",
+                    "value": 1
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "colorMode": "background",
+            "graphMode": "none",
+            "textMode": "auto",
+            "justifyMode": "center",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            },
+            "text": {
+              "titleSize": 13,
+              "valueSize": 30
+            }
+          },
+          "description": "Deployments / StatefulSets with fewer ready replicas than requested."
+        },
+        {
+          "id": 6,
+          "type": "stat",
+          "title": "Stalest backup",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 15,
+            "y": 0,
+            "w": 3,
+            "h": 4
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "max((time() - max by (namespace, cronjob) (kube_cronjob_status_last_successful_time)) / 3600)",
+              "legendFormat": ""
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "h",
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "yellow",
+                    "value": 26
+                  },
+                  {
+                    "color": "red",
+                    "value": 36
+                  }
+                ]
+              },
+              "decimals": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "colorMode": "background",
+            "graphMode": "none",
+            "textMode": "auto",
+            "justifyMode": "center",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            },
+            "text": {
+              "titleSize": 13,
+              "valueSize": 30
+            }
+          },
+          "description": "Hours since the least-recent daily backup CronJob last succeeded. BackupStale alerts at 36 h."
+        },
+        {
+          "id": 7,
+          "type": "stat",
+          "title": "Soonest cert expiry",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 18,
+            "y": 0,
+            "w": 3,
+            "h": 4
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "min((min by (namespace, name) (certmanager_certificate_expiration_timestamp_seconds) - time()) / 86400)",
+              "legendFormat": ""
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "d",
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "red",
+                    "value": null
+                  },
+                  {
+                    "color": "yellow",
+                    "value": 7
+                  },
+                  {
+                    "color": "green",
+                    "value": 21
+                  }
+                ]
+              },
+              "decimals": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "colorMode": "background",
+            "graphMode": "none",
+            "textMode": "auto",
+            "justifyMode": "center",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            },
+            "text": {
+              "titleSize": 13,
+              "valueSize": 30
+            }
+          },
+          "description": "Days until the next TLS certificate expires. Let's Encrypt certs renew at 30 days left, so under 21 means renewal is failing."
+        },
+        {
+          "id": 8,
+          "type": "stat",
+          "title": "Released PVs",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 21,
+            "y": 0,
+            "w": 3,
+            "h": 4
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "count(kube_persistentvolume_status_phase{phase=\"Released\"} == 1) or vector(0)",
+              "legendFormat": ""
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "yellow",
+                    "value": 1
+                  }
+                ]
+              }
+            },
+            "overrides": []
+          },
+          "options": {
+            "colorMode": "background",
+            "graphMode": "none",
+            "textMode": "auto",
+            "justifyMode": "center",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            },
+            "text": {
+              "titleSize": 13,
+              "valueSize": 30
+            }
+          },
+          "description": "PersistentVolumes whose claim was deleted but which still hold their data and disk space (Retain policy). Delete by hand once confirmed unneeded."
+        },
+        {
+          "id": 9,
+          "type": "stat",
+          "title": "Node status",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 4,
+            "w": 24,
+            "h": 4
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "max by (node) (label_replace(0 * max by (node) (kube_node_status_condition{condition=\"Ready\"}), \"c\", \"base\", \"\", \"\") or label_replace(clamp_max(sum by (node) (kube_node_status_condition{condition=~\".+Pressure\", status=\"true\"}), 1), \"c\", \"pressure\", \"\", \"\") or label_replace(2 * count by (node) (kube_node_spec_taint{key=\"node.kubernetes.io/unschedulable\"}), \"c\", \"cordon\", \"\", \"\") or label_replace(3 * (1 - max by (node) (kube_node_status_condition{condition=\"Ready\", status=\"true\"})), \"c\", \"notready\", \"\", \"\"))",
+              "legendFormat": "{{node}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "orange",
+                    "value": 1
+                  },
+                  {
+                    "color": "red",
+                    "value": 3
+                  }
+                ]
+              },
+              "mappings": [
+                {
+                  "type": "value",
+                  "options": {
+                    "0": {
+                      "text": "Ready",
+                      "color": "green",
+                      "index": 0
+                    },
+                    "1": {
+                      "text": "Pressure",
+                      "color": "orange",
+                      "index": 1
+                    },
+                    "2": {
+                      "text": "Cordoned",
+                      "color": "orange",
+                      "index": 2
+                    },
+                    "3": {
+                      "text": "NOT READY",
+                      "color": "red",
+                      "index": 3
+                    }
+                  }
+                }
+              ]
+            },
+            "overrides": []
+          },
+          "options": {
+            "colorMode": "background",
+            "graphMode": "none",
+            "textMode": "value_and_name",
+            "justifyMode": "center",
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            },
+            "text": {
+              "titleSize": 16,
+              "valueSize": 20
+            }
+          },
+          "description": "From kube-state-metrics. Worst state wins: NotReady > cordoned > memory/disk/PID pressure > Ready. cirrus must never be cordoned."
+        },
+        {
+          "id": 10,
+          "type": "table",
+          "title": "Alerts (firing and pending)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 8,
+            "w": 12,
+            "h": 9
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "ALERTS",
+              "legendFormat": "",
+              "instant": true,
+              "range": false,
+              "format": "table"
+            }
+          ],
+          "transformations": [
+            {
+              "id": "merge",
+              "options": {}
+            },
+            {
+              "id": "filterFieldsByName",
+              "options": {
+                "include": {
+                  "names": [
+                    "alertname",
+                    "alertstate",
+                    "severity",
+                    "node",
+                    "namespace"
+                  ]
+                }
+              }
+            },
+            {
+              "id": "organize",
+              "options": {
+                "indexByName": {
+                  "alertname": 0,
+                  "alertstate": 1,
+                  "severity": 2,
+                  "node": 3,
+                  "namespace": 4
+                },
+                "renameByName": {
+                  "alertname": "Alert",
+                  "alertstate": "State",
+                  "severity": "Severity",
+                  "node": "Node",
+                  "namespace": "Namespace"
+                }
+              }
+            },
+            {
+              "id": "sortBy",
+              "options": {
+                "sort": [
+                  {
+                    "field": "alertstate",
+                    "desc": false
+                  }
+                ]
+              }
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "noValue": "No alerts"
+            },
+            "overrides": []
+          },
+          "options": {
+            "showHeader": true,
+            "cellHeight": "sm",
+            "footer": {
+              "show": false
+            }
+          }
+        },
+        {
+          "id": 11,
+          "type": "table",
+          "title": "Pods stuck for 10+ minutes",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 8,
+            "w": 12,
+            "h": 9
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "max by (namespace, pod, reason) (min_over_time(kube_pod_container_status_waiting_reason[10m]) == 1) or label_replace(max by (namespace, pod) (min_over_time(kube_pod_status_unschedulable[10m]) == 1), \"reason\", \"Unschedulable\", \"\", \"\")",
+              "legendFormat": "",
+              "instant": true,
+              "range": false,
+              "format": "table"
+            }
+          ],
+          "transformations": [
+            {
+              "id": "merge",
+              "options": {}
+            },
+            {
+              "id": "filterFieldsByName",
+              "options": {
+                "include": {
+                  "names": [
+                    "namespace",
+                    "pod",
+                    "reason"
+                  ]
+                }
+              }
+            },
+            {
+              "id": "organize",
+              "options": {
+                "indexByName": {
+                  "namespace": 0,
+                  "pod": 1,
+                  "reason": 2
+                },
+                "renameByName": {
+                  "namespace": "Namespace",
+                  "pod": "Pod",
+                  "reason": "Reason"
+                }
+              }
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "noValue": "None"
+            },
+            "overrides": []
+          },
+          "options": {
+            "showHeader": true,
+            "cellHeight": "sm",
+            "footer": {
+              "show": false
+            }
+          }
+        },
+        {
+          "id": 12,
+          "type": "table",
+          "title": "Workloads below desired replicas",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 17,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "label_replace(max by (namespace, deployment) (kube_deployment_spec_replicas) - max by (namespace, deployment) (kube_deployment_status_replicas_available) > 0, \"workload\", \"deploy/$1\", \"deployment\", \"(.*)\") or label_replace(max by (namespace, statefulset) (kube_statefulset_replicas) - max by (namespace, statefulset) (kube_statefulset_status_replicas_ready) > 0, \"workload\", \"sts/$1\", \"statefulset\", \"(.*)\")",
+              "legendFormat": "",
+              "instant": true,
+              "range": false,
+              "format": "table"
+            }
+          ],
+          "transformations": [
+            {
+              "id": "merge",
+              "options": {}
+            },
+            {
+              "id": "filterFieldsByName",
+              "options": {
+                "include": {
+                  "names": [
+                    "namespace",
+                    "workload",
+                    "Value"
+                  ]
+                }
+              }
+            },
+            {
+              "id": "organize",
+              "options": {
+                "indexByName": {
+                  "namespace": 0,
+                  "workload": 1,
+                  "Value": 2
+                },
+                "renameByName": {
+                  "namespace": "Namespace",
+                  "workload": "Workload",
+                  "Value": "Missing replicas"
+                }
+              }
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "noValue": "None"
+            },
+            "overrides": []
+          },
+          "options": {
+            "showHeader": true,
+            "cellHeight": "sm",
+            "footer": {
+              "show": false
+            }
+          }
+        },
+        {
+          "id": 13,
+          "type": "bargauge",
+          "title": "Hours since last successful backup",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 17,
+            "w": 6,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "(time() - max by (namespace, cronjob) (kube_cronjob_status_last_successful_time)) / 3600",
+              "legendFormat": "{{namespace}}/{{cronjob}}",
+              "instant": true,
+              "range": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "h",
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "green",
+                    "value": null
+                  },
+                  {
+                    "color": "yellow",
+                    "value": 26
+                  },
+                  {
+                    "color": "red",
+                    "value": 36
+                  }
+                ]
+              },
+              "min": 0,
+              "max": 48,
+              "decimals": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "orientation": "horizontal",
+            "displayMode": "basic",
+            "showUnfilled": true,
+            "valueMode": "color",
+            "namePlacement": "left",
+            "minVizHeight": 18,
+            "maxVizHeight": 26,
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            }
+          },
+          "description": "Daily CronJobs: off-box sync and the JuiceFS metadata dump."
+        },
+        {
+          "id": 14,
+          "type": "bargauge",
+          "title": "TLS certificates expiring soonest (days)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 18,
+            "y": 17,
+            "w": 6,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "bottomk(10, (min by (namespace, name) (certmanager_certificate_expiration_timestamp_seconds) - time()) / 86400)",
+              "legendFormat": "{{namespace}}/{{name}}",
+              "instant": true,
+              "range": false
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "d",
+              "thresholds": {
+                "mode": "absolute",
+                "steps": [
+                  {
+                    "color": "red",
+                    "value": null
+                  },
+                  {
+                    "color": "yellow",
+                    "value": 7
+                  },
+                  {
+                    "color": "green",
+                    "value": 21
+                  }
+                ]
+              },
+              "min": 0,
+              "max": 90,
+              "decimals": 0
+            },
+            "overrides": []
+          },
+          "options": {
+            "orientation": "horizontal",
+            "displayMode": "basic",
+            "showUnfilled": true,
+            "valueMode": "color",
+            "namePlacement": "left",
+            "minVizHeight": 18,
+            "maxVizHeight": 26,
+            "reduceOptions": {
+              "calcs": [
+                "lastNotNull"
+              ]
+            }
+          },
+          "description": "cert-manager certificates. Let's Encrypt renews at 30 days left."
+        }
+      ]
+    }
