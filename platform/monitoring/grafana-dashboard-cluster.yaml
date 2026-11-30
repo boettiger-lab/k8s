@@ -33,7 +33,7 @@ data:
           "id": 1, "type": "stat", "title": "Node status (kubelet reachable)",
           "datasource": { "type": "prometheus", "uid": "prometheus" },
           "gridPos": { "h": 8, "w": 18, "x": 0, "y": 0 },
-          "targets": [ { "refId": "A", "expr": "up{job=\"kubernetes-nodes\"}", "legendFormat": "{{instance}}" } ],
+          "targets": [ { "refId": "A", "expr": "up{job=\"kubernetes-nodes\"}", "legendFormat": "{{node}}" } ],
           "fieldConfig": {
             "defaults": {
               "mappings": [
@@ -60,7 +60,7 @@ data:
           "id": 3, "type": "timeseries", "title": "Node up/down history (1 = up, 0 = down)",
           "datasource": { "type": "prometheus", "uid": "prometheus" },
           "gridPos": { "h": 8, "w": 24, "x": 0, "y": 8 },
-          "targets": [ { "refId": "A", "expr": "up{job=\"kubernetes-nodes\"}", "legendFormat": "{{instance}}" } ],
+          "targets": [ { "refId": "A", "expr": "up{job=\"kubernetes-nodes\"}", "legendFormat": "{{node}}" } ],
           "fieldConfig": { "defaults": { "unit": "short", "min": 0, "max": 1, "custom": { "drawStyle": "line", "lineInterpolation": "stepAfter", "fillOpacity": 15 } }, "overrides": [] },
           "options": { "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["min"] } }
         }
