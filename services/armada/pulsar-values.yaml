@@ -3,6 +3,13 @@
 # Armada only needs a durable broker, not a Pulsar cluster.
 # Service: armada-pulsar-standalone.armada.svc.cluster.local:6650
 
+# Image: 5.0.1 instead of the chart's 5.0.0 appVersion. 5.0.0 carries two fixable
+# criticals (brotli-libs CVE-2026-111497, certifi GHSA-6q48-6c7w-9gw2); 5.0.1 clears
+# both (k8s#264). Pinned by index digest; bump the tag and digest together.
+# After a Pulsar restart the Armada Go clients back off and take ~2 min to reattach
+# (consumers 0 in `pulsar-admin topics stats` until then); wait, don't restart them.
+defaultPulsarImageTag: "5.0.1@sha256:4507075d8c11b34629f3a0b41f48e3c659951e601538562ee0c088cd2c737ec0"
+
 standalone:
   enabled: true
   # The chart gives zookeeper/bookkeeper fsGroup 0 but standalone an empty
