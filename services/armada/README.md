@@ -149,8 +149,9 @@ specs, env vars included. Owners can port-forward to it (see Endpoints).
 Every Armada component, the executor included, is pinned to the same release
 tag (`0.22.16`). `:latest` follows each release, and a node can hold a stale
 cached `:latest`, which once crashlooped the executor. Upgrade all of them
-together. The operator and the Bitnami postgres/redis images are still on
-`:latest`.
+together. The operator (0.7.0, and its kube-rbac-proxy sidecar) is pinned by
+digest in `install.sh`; upstream tagged v0.8.x but never published images or
+charts for it (k8s#263). The Bitnami postgres/redis images are still on `:latest`.
 
 None of the components runs upstream's image as published. Upstream's Alpine
 base (3.21.3, still the base of 0.22.19) carries an OpenSSL with a critical CVE.
