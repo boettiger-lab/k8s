@@ -49,7 +49,7 @@ data:
           "type": "stat",
           "title": "SMART overall status (1 = PASS)",
           "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "gridPos": { "h": 6, "w": 24, "x": 0, "y": 0 },
+          "gridPos": { "h": 12, "w": 24, "x": 0, "y": 0 },
           "targets": [
             { "refId": "A", "expr": "(smartctl_device_smart_status{node=~\"$node\"}) + on(node, device) group_left(model_name) (0 * max by (node, device, model_name) (smartctl_device{node=~\"$node\"}))", "legendFormat": "{{node}} {{device}} {{model_name}}" }
           ],
@@ -62,7 +62,7 @@ data:
             },
             "overrides": []
           },
-          "options": { "colorMode": "background", "graphMode": "none", "textMode": "value_and_name", "reduceOptions": { "calcs": ["lastNotNull"] } }
+          "options": { "colorMode": "background", "graphMode": "none", "textMode": "value_and_name", "orientation": "horizontal", "minVizWidth": 280, "minVizHeight": 48, "text": { "titleSize": 15, "valueSize": 18 }, "reduceOptions": { "calcs": ["lastNotNull"] } }
         },
         {
           "id": 2,
@@ -70,7 +70,7 @@ data:
           "title": "NVMe endurance used (%)",
           "description": "Percentage of rated write endurance consumed. 100% = rated end-of-life (not sudden failure).",
           "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 6 },
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 12 },
           "targets": [
             { "refId": "A", "expr": "(smartctl_device_percentage_used{node=~\"$node\"}) + on(node, device) group_left(model_name) (0 * max by (node, device, model_name) (smartctl_device{node=~\"$node\"}))", "legendFormat": "{{node}} {{device}} {{model_name}}" }
           ],
@@ -90,7 +90,7 @@ data:
           "type": "timeseries",
           "title": "Temperature (°C)",
           "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 6 },
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 12 },
           "targets": [
             { "refId": "A", "expr": "(smartctl_device_temperature{node=~\"$node\", temperature_type=\"current\"}) + on(node, device) group_left(model_name) (0 * max by (node, device, model_name) (smartctl_device{node=~\"$node\"}))", "legendFormat": "{{node}} {{device}} {{model_name}}" }
           ],
@@ -107,15 +107,19 @@ data:
         {
           "id": 4,
           "type": "timeseries",
-          "title": "NVMe available spare (%) — alert if it nears threshold",
+          "title": "NVMe spare headroom (available spare − threshold, %)",
+          "description": "Reserve flash blocks left before the drive declares itself critical. New drives read 90–95 (100% spare minus a 5 or 10% manufacturer threshold). Spare only falls as blocks wear out; 0 = drive reports critical warning.",
           "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 14 },
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 20 },
           "targets": [
-            { "refId": "A", "expr": "(smartctl_device_available_spare{node=~\"$node\"}) + on(node, device) group_left(model_name) (0 * max by (node, device, model_name) (smartctl_device{node=~\"$node\"}))", "legendFormat": "{{node}} {{device}} {{model_name}} spare" },
-            { "refId": "B", "expr": "(smartctl_device_available_spare_threshold{node=~\"$node\"}) + on(node, device) group_left(model_name) (0 * max by (node, device, model_name) (smartctl_device{node=~\"$node\"}))", "legendFormat": "{{node}} {{device}} {{model_name}} threshold" }
+            { "refId": "A", "expr": "(max by (node, device) (smartctl_device_available_spare{node=~\"$node\"}) - max by (node, device) (smartctl_device_available_spare_threshold{node=~\"$node\"})) + on(node, device) group_left(model_name) (0 * max by (node, device, model_name) (smartctl_device{node=~\"$node\"}))", "legendFormat": "{{node}} {{device}} {{model_name}}" }
           ],
           "fieldConfig": {
-            "defaults": { "unit": "percent", "min": 0, "custom": { "drawStyle": "line", "fillOpacity": 0 } },
+            "defaults": {
+              "unit": "percent", "min": 0, "max": 100,
+              "custom": { "drawStyle": "line", "fillOpacity": 0 },
+              "thresholds": { "mode": "absolute", "steps": [ { "color": "red", "value": null }, { "color": "yellow", "value": 10 }, { "color": "green", "value": 25 } ] }
+            },
             "overrides": []
           },
           "options": { "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull"] } }
@@ -125,7 +129,7 @@ data:
           "type": "timeseries",
           "title": "Errors — NVMe media errors + SATA reallocated/pending sectors",
           "datasource": { "type": "prometheus", "uid": "prometheus" },
-          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 14 },
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 20 },
           "targets": [
             { "refId": "A", "expr": "(smartctl_device_media_errors{node=~\"$node\"}) + on(node, device) group_left(model_name) (0 * max by (node, device, model_name) (smartctl_device{node=~\"$node\"}))", "legendFormat": "{{node}} {{device}} {{model_name}} media errors" },
             { "refId": "B", "expr": "(smartctl_device_attribute{node=~\"$node\", attribute_name=~\"Reallocated_Sector_Ct|Current_Pending_Sector\", attribute_value_type=\"raw\"}) + on(node, device) group_left(model_name) (0 * max by (node, device, model_name) (smartctl_device{node=~\"$node\"}))", "legendFormat": "{{node}} {{device}} {{model_name}} {{attribute_name}}" }
