@@ -279,6 +279,95 @@ scrapeConfigs:
         source_labels: [__meta_kubernetes_pod_node_name]
         target_label: node
 
+  # The chart's kubernetes-service-endpoints job, copied verbatim (Helm replaces
+  # lists, it does not merge them) plus ONE rule, the drop marked below. Pods
+  # labelled metrics-auth=bearer keep /metrics behind the API key and are
+  # scraped by vllm-auth; scraping them here as well, anonymously, got 401 for
+  # as long as the model ran, so ScrapeTargetMissing fired for days on a
+  # healthy model (glm53-flash-head, 2026-11-21..27). Re-copy the list from the
+  # chart's values.yaml when bumping the chart version.
+  kubernetes-service-endpoints:
+    relabel_configs:
+      # --- added: already scraped, with the key, by vllm-auth ---
+      - action: drop
+        regex: bearer
+        source_labels: [__meta_kubernetes_pod_label_metrics_auth]
+      # --- chart defaults (prometheus 29.14.0) ---
+      - source_labels:
+        - __meta_kubernetes_service_annotation_prometheus_io_scrape
+        action: keep
+        regex: true
+      - source_labels:
+        - __meta_kubernetes_service_annotation_prometheus_io_scrape_slow
+        action: drop
+        regex: true
+      - source_labels:
+        - __meta_kubernetes_service_annotation_prometheus_io_scheme
+        action: replace
+        target_label: __scheme__
+        regex: (https?)
+      - source_labels:
+        - __meta_kubernetes_service_annotation_prometheus_io_path
+        action: replace
+        target_label: __metrics_path__
+        regex: (.+)
+      - source_labels:
+        - __address__
+        - __meta_kubernetes_service_annotation_prometheus_io_port
+        action: replace
+        target_label: __address__
+        regex: (.+?)(?::\d+)?;(\d+)
+        replacement: $1:$2
+      - action: labelmap
+        regex: __meta_kubernetes_service_annotation_prometheus_io_param_(.+)
+        replacement: __param_$1
+      - action: labelmap
+        regex: __meta_kubernetes_service_label_(.+)
+      - source_labels:
+        - __meta_kubernetes_namespace
+        action: replace
+        target_label: namespace
+      - source_labels:
+        - __meta_kubernetes_service_name
+        action: replace
+        target_label: service
+      - source_labels:
+        - __meta_kubernetes_pod_node_name
+        action: replace
+        target_label: node
+
+  # smartctl-exporter: its own job because smartctl reads every drive at scrape
+  # time. cirrus (12 drives) and thelio (4 HDDs) take 5-10 s+, so under the
+  # kubernetes-pods job's 10 s timeout cirrus failed ~1000 scrapes in 14 days
+  # and ScrapeTargetMissing sat pending. SMART moves slowly: 2 m is plenty, and
+  # stays under the 5 m staleness window. Pods are found by app label (they
+  # carry no prometheus.io annotations, so kubernetes-pods skips them).
+  smartctl:
+    enabled: true
+    job_name: smartctl
+    scrape_interval: 2m
+    scrape_timeout: 90s
+    kubernetes_sd_configs:
+      - role: pod
+        namespaces:
+          names: [monitoring]
+    relabel_configs:
+      - action: keep
+        source_labels: [__meta_kubernetes_pod_label_app, __meta_kubernetes_pod_container_port_name]
+        regex: smartctl-exporter;metrics
+      - action: replace
+        source_labels: [__meta_kubernetes_pod_label_app]
+        target_label: app
+      - action: replace
+        source_labels: [__meta_kubernetes_namespace]
+        target_label: namespace
+      - action: replace
+        source_labels: [__meta_kubernetes_pod_name]
+        target_label: pod
+      - action: replace
+        source_labels: [__meta_kubernetes_pod_node_name]
+        target_label: node
+
   # JuiceFS mount pods (one per mounted home/volume, kube-system, created by the
   # CSI driver so they carry no prometheus.io annotations). Each serves ~490
   # series on :9567, mostly histogram buckets and Go runtime; the allowlist

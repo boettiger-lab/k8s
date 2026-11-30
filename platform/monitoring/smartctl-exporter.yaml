@@ -2,8 +2,7 @@
 # media/uncorrected errors, SATA reallocated sectors, self-test status) for every
 # node. Runs as a privileged DaemonSet so smartctl can open the raw block devices;
 # privileged containers see the host's /dev, so no explicit device mounts are
-# needed. Scraped by the existing Prometheus via the kubernetes-pods job (pod
-# annotations below) — same pattern as dcgm-exporter. No ServiceMonitor (no
+# needed. Scraped by the dedicated `smartctl` job in prometheus-values.yaml. No ServiceMonitor (no
 # prometheus-operator CRDs in this cluster).
 #
 # Why: smartd (on the host) only alerts on *failures*; it cannot trend the slow
@@ -23,10 +22,11 @@ spec:
     metadata:
       labels:
         app: smartctl-exporter
-      annotations:
-        prometheus.io/scrape: "true"
-        prometheus.io/port: "9633"
-        prometheus.io/path: "/metrics"
+      # NOT annotated prometheus.io/scrape: the generic kubernetes-pods job has
+      # a 10 s timeout, and smartctl reads every drive at scrape time (cirrus's
+      # 12 drives took 10 s+ and failed ~1000 scrapes in 14 days). Scraped by the
+      # dedicated `smartctl` job in prometheus-values.yaml (2 m interval, 90 s
+      # timeout), which finds these pods by the app label.
     spec:
       # Runs on every node, amd64 and arm64: release tags are multi-arch since
       # v0.15.0 (v0.13.0 was amd64-only, so the GB10s had no SMART data, #61).
