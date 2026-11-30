@@ -107,15 +107,19 @@ data:
         {
           "id": 4,
           "type": "timeseries",
-          "title": "NVMe available spare (%) — alert if it nears threshold",
+          "title": "NVMe spare headroom (available spare − threshold, %)",
+          "description": "Reserve flash blocks left before the drive declares itself critical. New drives read 90–95 (100% spare minus a 5 or 10% manufacturer threshold). Spare only falls as blocks wear out; 0 = drive reports critical warning.",
           "datasource": { "type": "prometheus", "uid": "prometheus" },
           "gridPos": { "h": 8, "w": 12, "x": 0, "y": 20 },
           "targets": [
-            { "refId": "A", "expr": "(smartctl_device_available_spare{node=~\"$node\"}) + on(node, device) group_left(model_name) (0 * max by (node, device, model_name) (smartctl_device{node=~\"$node\"}))", "legendFormat": "{{node}} {{device}} {{model_name}} spare" },
-            { "refId": "B", "expr": "(smartctl_device_available_spare_threshold{node=~\"$node\"}) + on(node, device) group_left(model_name) (0 * max by (node, device, model_name) (smartctl_device{node=~\"$node\"}))", "legendFormat": "{{node}} {{device}} {{model_name}} threshold" }
+            { "refId": "A", "expr": "(max by (node, device) (smartctl_device_available_spare{node=~\"$node\"}) - max by (node, device) (smartctl_device_available_spare_threshold{node=~\"$node\"})) + on(node, device) group_left(model_name) (0 * max by (node, device, model_name) (smartctl_device{node=~\"$node\"}))", "legendFormat": "{{node}} {{device}} {{model_name}}" }
           ],
           "fieldConfig": {
-            "defaults": { "unit": "percent", "min": 0, "custom": { "drawStyle": "line", "fillOpacity": 0 } },
+            "defaults": {
+              "unit": "percent", "min": 0, "max": 100,
+              "custom": { "drawStyle": "line", "fillOpacity": 0 },
+              "thresholds": { "mode": "absolute", "steps": [ { "color": "red", "value": null }, { "color": "yellow", "value": 10 }, { "color": "green", "value": 25 } ] }
+            },
             "overrides": []
           },
           "options": { "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull"] } }
