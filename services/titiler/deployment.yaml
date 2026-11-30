@@ -29,7 +29,7 @@ spec:
         kubernetes.io/hostname: cirrus
       containers:
       - name: titiler
-        image: ghcr.io/developmentseed/titiler:0.24.2
+        image: ghcr.io/developmentseed/titiler:2.4.1
         imagePullPolicy: Always
         command: ["uvicorn"]
         args: [
