@@ -157,7 +157,7 @@ echo "==> Installing Armada Operator..."
 # so apply them first. 0.8.x adds migrationDbWaitImage to the Scheduler and
 # Lookout CRDs, which armada-scheduler.yaml and armada-lookout.yaml set.
 OPERATOR_CHART_VERSION=0.8.1
-OPERATOR_IMAGE_TAG='0.8.1-go.1@sha256:REPLACE_AFTER_BUILD'
+OPERATOR_IMAGE_TAG='0.8.1-go.1@sha256:8aea4841fee8352670f3dcb6f1b99af175188892e67b197a3d38d4b4674947c5'
 CHART_TMP=$(mktemp -d)
 helm pull gresearch/armada-operator --version "$OPERATOR_CHART_VERSION" --untar --untardir "$CHART_TMP"
 kubectl apply --server-side --force-conflicts -f "$CHART_TMP/armada-operator/crds/"
