@@ -69,6 +69,12 @@ spec:
         enabled: true
         globalMaxRetries: 20
         defaultPolicyName: backfill
+      # Count pod slots (node allocatable "pods") as a resource, one per job.
+      # Without it the scheduler places jobs by CPU/memory/GPU only, so a queue
+      # of tiny jobs can overfill a node and the kubelet rejects the extras
+      # with OutOfpods. The executor already reports every pod on each node,
+      # non-Armada ones included.
+      respectNodePodLimits: true
 
     auth:
       anonymousAuth: true
