@@ -19,4 +19,10 @@ RUN pip install --no-cache-dir --break-system-packages \
       -c /tmp/constraints.txt "laya[serve]==${LAYA_VERSION}" \
  && rm /tmp/constraints.txt
 
+# Base-image Python extras laya does not need, but which Trivy flags (pillow,
+# uv, certifi, ...: 8 critical / 32 high after the step above, 2026-11-30).
+# Upgrading them leaves the pinned laya stack alone.
+RUN pip install --no-cache-dir --break-system-packages --upgrade \
+      pip pillow urllib3 uv setuptools msgpack filelock dnspython certifi
+
 CMD ["laya-serve"]
