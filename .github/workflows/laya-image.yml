@@ -1,0 +1,66 @@
+name: laya Image CI
+
+# Builds ghcr.io/boettiger-lab/laya from services/laya/Dockerfile (amd64 only;
+# the pytorch base has no arm64 image).
+#
+# Weekly schedule: rebuild against current Ubuntu security updates.
+# Every run pushes :sha-<commit> (same-repo PRs too, so the image can be
+# scanned and smoke-tested before merge; fork PRs only build). Only main moves
+# :latest. services/laya/laya.yaml pins a digest, so a rebuild
+# never changes the running pods until that pin is bumped.
+on:
+  workflow_dispatch: null
+  schedule:
+    - cron: '0 0 * * 0'
+  push:
+    branches: [main]
+    paths:
+      - 'services/laya/Dockerfile'
+      - 'services/laya/constraints.txt'
+      - '.github/workflows/laya-image.yml'
+  pull_request:
+    paths:
+      - 'services/laya/Dockerfile'
+      - 'services/laya/constraints.txt'
+      - '.github/workflows/laya-image.yml'
+
+env:
+  IMAGE: ghcr.io/boettiger-lab/laya
+  PUSH: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+
+jobs:
+  build:
+    if: github.repository == 'boettiger-lab/k8s'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Free disk space (the CUDA base image is ~6 GB)
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Login to GitHub Container Registry
+        if: env.PUSH == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{github.actor}}
+          password: ${{secrets.GITHUB_TOKEN}}
+      - name: Tags
+        env:
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          tags="${IMAGE}:sha-${SHA::7}"
+          if [ "$GITHUB_REF" = refs/heads/main ]; then tags="$tags,${IMAGE}:latest"; fi
+          echo "TAGS=$tags" >> "$GITHUB_ENV"
+      - name: Build and push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: services/laya/
+          platforms: linux/amd64
+          tags: ${{ env.TAGS }}
+          push: ${{ env.PUSH }}
