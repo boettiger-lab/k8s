@@ -1,0 +1,83 @@
+name: Armada Operator Images
+
+# The Armada operator rebuilt from its release tag with current Go and deps
+# (services/armada/operator-image), and the init-container image for its
+# migration Jobs (services/armada/db-wait-image). k8s#263. amd64 only: the
+# operator and the armada namespace run on cirrus and thelio.
+#
+# Bump REVISION on every rebuild and set the same tags in install.sh (operator)
+# and in armada-scheduler.yaml + armada-lookout.yaml (db-wait). The migration
+# Jobs pull IfNotPresent and the CRD field cannot pin by digest, so pushing over
+# an existing tag never reaches the node. Keep OPERATOR_VERSION in step with the
+# chart version in install.sh.
+on:
+  workflow_dispatch: null
+  push:
+    branches: [main]
+    paths:
+      - 'services/armada/operator-image/**'
+      - 'services/armada/db-wait-image/**'
+      - '.github/workflows/armada-operator-images.yml'
+
+env:
+  OPERATOR_VERSION: 0.8.1
+  REVISION: '1'
+
+concurrency:
+  group: armada-operator-images
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'boettiger-lab/k8s' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: armada-operator, context: services/armada/operator-image, tag: 'OPERATOR' }
+          - { name: armada-db-wait,  context: services/armada/db-wait-image,  tag: 'ALPINE' }
+    env:
+      IMAGE: ghcr.io/boettiger-lab/${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Tag
+        id: tag
+        run: |
+          if [ "${{ matrix.tag }}" = OPERATOR ]; then
+            echo "tag=${OPERATOR_VERSION}-go.${REVISION}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=alpine3.24.${REVISION}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          platforms: linux/amd64
+          build-args: OPERATOR_VERSION=${{ env.OPERATOR_VERSION }}
+          # Links the new ghcr package to this repo.
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          push: true
+          tags: ${{ env.IMAGE }}:${{ steps.tag.outputs.tag }}
+          provenance: false
+          sbom: false
+
+      - name: Digest
+        run: |
+          echo "Pushed \`${IMAGE}:${{ steps.tag.outputs.tag }}@${{ steps.build.outputs.digest }}\`" >> "$GITHUB_STEP_SUMMARY"
