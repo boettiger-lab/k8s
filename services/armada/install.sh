@@ -147,18 +147,27 @@ YAML
 # 7. Armada Operator
 # ---------------------------------------------------------------------------
 echo "==> Installing Armada Operator..."
-# Images pinned by digest (k8s#263). The manager is the same 0.7.0 build that
-# `latest` points to: upstream tagged v0.8.0/v0.8.1 but never published images or
-# charts for them. kube-rbac-proxy: the chart's kubebuilder v0.16.0 carries 3
-# criticals; brancz v0.23.1 accepts the chart's args (--logtostderr is a
-# deprecated no-op there). 0.8.x drops this sidecar entirely.
+# Chart 0.8.1, but the manager runs our rebuild of the same release tag with
+# current Go and deps (operator-image/, k8s#263); upstream's 0.8.1 image carries
+# two criticals. 0.8.x serves its metrics itself, so the kube-rbac-proxy sidecar
+# is gone. Pull policy IfNotPresent: a rebuild gets a new tag (REVISION in
+# armada-operator-images.yml); the digest pin makes a reused tag fail loudly.
+#
+# Helm installs a chart's crds/ only on first install and never upgrades them,
+# so apply them first. 0.8.x adds migrationDbWaitImage to the Scheduler and
+# Lookout CRDs, which armada-scheduler.yaml and armada-lookout.yaml set.
+OPERATOR_CHART_VERSION=0.8.1
+OPERATOR_IMAGE_TAG='0.8.1-go.1@sha256:8aea4841fee8352670f3dcb6f1b99af175188892e67b197a3d38d4b4674947c5'
+CHART_TMP=$(mktemp -d)
+helm pull gresearch/armada-operator --version "$OPERATOR_CHART_VERSION" --untar --untardir "$CHART_TMP"
+kubectl apply --server-side --force-conflicts -f "$CHART_TMP/armada-operator/crds/"
+rm -rf "$CHART_TMP"
 helm upgrade -i armada-operator gresearch/armada-operator \
-  --version 0.7.0 \
+  --version "$OPERATOR_CHART_VERSION" \
   --namespace "$NAMESPACE" \
   --set-string 'controllerManager.nodeSelector.kubernetes\.io/hostname=cirrus' \
-  --set-string 'controllerManager.manager.image.tag=0.7.0@sha256:6c43743e2b2d4edbb991eab53cdd8704db410f931e3bcf11d91406cf240da576' \
-  --set-string 'controllerManager.kubeRbacProxy.image.repository=quay.io/brancz/kube-rbac-proxy' \
-  --set-string 'controllerManager.kubeRbacProxy.image.tag=v0.23.1@sha256:c280684dd23793fb2f287d1f4efc84b7800b3e01205d770b98694827bfe514cb' \
+  --set-string 'controllerManager.manager.image.repository=ghcr.io/boettiger-lab/armada-operator' \
+  --set-string "controllerManager.manager.image.tag=$OPERATOR_IMAGE_TAG" \
   --wait --timeout 5m
 
 # ---------------------------------------------------------------------------

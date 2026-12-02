@@ -17,6 +17,13 @@ spec:
     repository: ghcr.io/boettiger-lab/armada-scheduler
     tag: "0.22.16-nonarmada.2"
 
+  # Init container of the migration Job (waits for Postgres, creates the DB).
+  # Default postgres:15.2-alpine carries a critical; db-wait-image/ is Alpine
+  # plus psql and nc (k8s#263). Tag only: the CRD rejects a digest.
+  migrationDbWaitImage:
+    repository: ghcr.io/boettiger-lab/armada-db-wait
+    tag: "alpine3.24.1"
+
   applicationConfig:
     pulsar:
       URL: "pulsar://armada-pulsar-standalone.armada.svc.cluster.local:6650"
