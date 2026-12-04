@@ -1,3 +1,5 @@
+# Superseded on nimbus by qwen4-35b-a3b (2026-12-03); kept at 0 as the rollback.
+#
 # Qwen3.6-35B-A3B NVFP4 + MTP k=3 on nimbus -- a TEST deployment for
 # geo-agent-benchmark screening (scale qwen38-flashnext to 0 first; both carry
 # `vllm-endpoint: nimbus`).
@@ -19,7 +21,7 @@ metadata:
   labels:
     k8s-app: vllm-nimbus-qwen36
 spec:
-  replicas: 0   # nimbus serves nemotron-lightning (2026-11-17)
+  replicas: 0   # nimbus serves qwen4-35b-a3b (2026-12-03)
   strategy:
     type: Recreate
   selector:
