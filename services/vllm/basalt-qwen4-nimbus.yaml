@@ -34,7 +34,10 @@
 #   vLLM's prefix cache answers in 0.5 s.
 #   tool calls (parallel), reasoning, and reasoning_effort=none are correct. One leak: at
 #   reasoning_effort=low a 70K-prompt answer came back as 'HELIOTROPE</think>HELIOTROPE'.
-#   glen numeric: pending. Variant screen: cluster-ops#124.
+#   glen numeric (20 questions x 3 trials, bench MCP c430e18c, glen v4.12.1, 2026-12-04, flight
+#   n1204-basalt-qwen4, unpublished): 60/60 pass, 31.9 s median per cell, 66.8 tok/s median.
+#   Qwen3.6 on vLLM, same questions (r1202, glen v4.9.1, older app commits): 55/60, 35.6 s, 90.1.
+#   Variant screen: cluster-ops#124.
 apiVersion: v1
 kind: ConfigMap
 metadata:
