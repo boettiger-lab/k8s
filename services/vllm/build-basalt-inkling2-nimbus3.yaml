@@ -1,0 +1,74 @@
+# Build Basalt on nimbus3 and convert Inkling-2-Mini into a .basalt pack, to compare Basalt with
+# vLLM on the model nimbus3 serves (inkling2-mini-nimbus3.yaml), cluster-ops#125. Same pattern as
+# build-basalt-qwen4-nimbus.yaml (its header explains the hostPath layout and the PR #1263 pin).
+#
+# - Engine: the same Basalt commit as the Qwen4 test (PR #1263 head b26f3a34), built for sm_121
+#   with only `inkling2`.
+# - Pack: converted from the release vLLM serves (thinkingmachines/Inkling-2-Mini @ b85c3cfa,
+#   already in nimbus3's HF cache). Basalt's Inkling page: experts in layers 0-19 keep the
+#   release's NVFP4 codes and scales and 20-23 its MXFP8 bit for bit ("MX8" form), the dense
+#   projections go to Q8_0, and the vision encoder and DSpark drafter are bundled.
+# - No GPU: nothing is re-quantized to NVFP4, so this runs beside the live vLLM model and only
+#   the swap interrupts the endpoint.
+#
+#   kubectl apply -f build-basalt-inkling2-nimbus3.yaml
+#   kubectl -n vllm logs -f job/build-basalt-inkling2-nimbus3
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: build-basalt-inkling2-nimbus3
+  namespace: vllm
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      nodeSelector:
+        kubernetes.io/hostname: nimbus3
+      tolerations:
+      - {key: dedicated, operator: Equal, value: gb10, effect: NoSchedule}
+      containers:
+      - name: build
+        image: nvidia/cuda:13.4.3-devel-ubuntu24.04@sha256:5626a7d0ecafe3e7c115a452f6b05f20f214f8509346196a7835b205dc5b7fd9
+        env:
+        - {name: SHA, value: b26f3a34bf338c90c0c524edb4dd1913ee46ed45}
+        - {name: CKPT, value: /hf/hub/models--thinkingmachines--Inkling-2-Mini/snapshots/b85c3cfa615fc413cc9af3379f491b963f3b586a}
+        - {name: PACK, value: /basalt/packs/Inkling-2-Mini-NVFP4-MX8.basalt}
+        - {name: CUDACXX, value: /usr/local/cuda/bin/nvcc}
+        command: ["bash", "-c"]
+        args:
+        - |
+          set -euxo pipefail
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends git cmake g++ python3 python3-venv python3-dev ca-certificates
+          SRC=/basalt/src/${SHA:0:12}
+          if [ ! -x "$SRC/bin/basalt" ]; then
+            rm -rf "$SRC"
+            git clone https://github.com/jesdga95/basalt "$SRC"
+            cd "$SRC"
+            git fetch origin pull/1263/head
+            git checkout "$SHA"
+            cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=121 -DBASALT_MODELS=inkling2
+            # -j8, not -j20: nvcc is memory-hungry and a live model shares this box.
+            cmake --build build -j8
+          fi
+          cd "$SRC"
+          ls -l bin/
+          [ -x .venv/bin/python ] || { python3 -m venv .venv && .venv/bin/pip install -q -r requirements.txt; }
+          mkdir -p /basalt/packs /basalt/home
+          if [ ! -s "$PACK" ]; then
+            .venv/bin/python tools/convert/convert.py --checkpoint "$CKPT" --out "$PACK.tmp" \
+              --name inkling-2-mini --workers 8 --force
+            mv "$PACK.tmp" "$PACK"
+          fi
+          ls -l /basalt/packs
+          sha256sum "$PACK"
+        resources:
+          requests: {cpu: 500m, memory: 256Mi}
+          limits: {memory: 32Gi}
+        volumeMounts:
+        - {name: basalt, mountPath: /basalt}
+        - {name: hf, mountPath: /hf, readOnly: true}
+      volumes:
+      - {name: basalt, hostPath: {path: /home/cboettig/.cache/basalt, type: DirectoryOrCreate}}
+      - {name: hf, hostPath: {path: /home/cboettig/.cache/huggingface, type: Directory}}

@@ -40,7 +40,7 @@ metadata:
   labels:
     k8s-app: vllm-nimbus-qwen4
 spec:
-  replicas: 1
+  replicas: 0   # nimbus serves basalt-qwen4 (2026-12-04); one of the two at a time
   strategy:
     type: Recreate
   selector:
