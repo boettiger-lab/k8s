@@ -1,0 +1,142 @@
+# Qwen4-35B-A3B on the Basalt engine, on nimbus -- an engine comparison against vLLM
+# (qwen4-35b-a3b-nimbus.yaml), cluster-ops#124. Not a vLLM Deployment, but it serves
+# the same endpoint (`vllm-endpoint: nimbus`, model id `qwen4-35b-a3b`, the vllm-api-key
+# secret), so exactly one of the two may be at 1.
+#
+# Basalt (github.com/jesdga95/basalt) is a single-user engine for Blackwell, with its own
+# .basalt pack format and OpenAI + Anthropic APIs. On a GB10 its planner budgets from the
+# host's MemAvailable, because the GPU shares the memory pool. Its Qwen4 page says the port
+# is "not validated on real weights" (checked against tiny random models, provisional
+# config), so glen quality matters as much as speed here.
+#
+# The engine and pack come from build-basalt-qwen4-nimbus.yaml (PR #1263 @ b26f3a34, built
+# for sm_121, pack converted from RadixArk's NVFP4). They live on nimbus's hostPath, so the
+# Deployment runs them from the same CUDA image the build used.
+#
+# Settings match the vLLM test where they can: 262K context, one request at a time, int8 KV
+# (nearest to vLLM's fp8), the default MTP window, no vision. relaxed-drafting stays off
+# because it changes output. Reserves: vram-reserve-mib (graphs, scratch) plus
+# ram-reserve-mib (the rest of the system). They come out of the same pool on a GB10 and
+# together keep ~12 GiB clear, above gpu-hang-watchdog's 8 GiB floor.
+#
+# Pack: /basalt/packs/Qwen4-35B-A3B-NVFP4.basalt, 45,371,275,438 B, sha256
+#   37256258bf0975e6c80df365218c4344d4bcf128ed5dfa3628671a09fc73f084 (converted in ~3 min).
+#
+# Measured 2026-12-04, this config, one GB10 (same scripts as the vLLM baseline):
+#   load 5.2 s: 19.2 GiB on the GPU + 0.5 GiB RAM, every expert resident. The n-gram table is
+#   read from the file as needed (page cache), not held. Elastic KV 0.4 -> 3.3 GiB.
+#   decode (bench-decode.py, single stream): mean 81.1 tok/s (code 80.1, math 86.0, json 90.2,
+#   prose 71.8, agent 77.5); 62.9 tok/s after a 120K-token prompt. vLLM: 48.9 / 43.5.
+#   prefill: 120K prompt TTFT 29.9 s (~4.0K tok/s), 70K cold 18-19 s; vLLM is faster (18.4 s
+#   at 120K).
+#   prompt reuse: a conversation EXTENDED by a turn reuses ~77.8K cached tokens (0.4-0.5 s per
+#   turn, answers correct). The SAME one-shot prompt sent again is NOT reused (16.7 s), where
+#   vLLM's prefix cache answers in 0.5 s.
+#   tool calls (parallel), reasoning, and reasoning_effort=none are correct. One leak: at
+#   reasoning_effort=low a 70K-prompt answer came back as 'HELIOTROPE</think>HELIOTROPE'.
+#   glen numeric: pending. Variant screen: cluster-ops#124.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: basalt-qwen4-config
+  namespace: vllm
+data:
+  basalt_config.json: |
+    {
+      "version": 2,
+      "models": [
+        {
+          "alias": "qwen4-35b-a3b",
+          "model": "/basalt/packs/Qwen4-35B-A3B-NVFP4.basalt",
+          "gpu": "0",
+          "kv": "int8",
+          "max-context": 262144,
+          "max-running": 1
+        }
+      ],
+      "engine": {
+        "vram-reserve-mib": 6144,
+        "ram-reserve-mib": 6144
+      },
+      "server": {
+        "host": "0.0.0.0",
+        "port": 8000
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: basalt-qwen4
+  namespace: vllm
+  labels:
+    k8s-app: basalt-nimbus-qwen4
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      k8s-app: basalt-nimbus-qwen4
+  template:
+    metadata:
+      labels:
+        k8s-app: basalt-nimbus-qwen4
+        vllm-endpoint: nimbus
+    spec:
+      priorityClassName: llm-serving   # evicts GB10 notebooks (priorityclass.yaml)
+      nodeSelector:
+        kubernetes.io/hostname: nimbus
+      tolerations:
+      - key: dedicated
+        operator: Equal
+        value: gb10
+        effect: NoSchedule
+      runtimeClassName: nvidia
+      containers:
+      - name: basalt
+        image: nvidia/cuda:13.4.3-devel-ubuntu24.04@sha256:5626a7d0ecafe3e7c115a452f6b05f20f214f8509346196a7835b205dc5b7fd9
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8000
+          name: http
+        env:
+        - name: VLLM_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: vllm-api-key
+              key: api-key
+        - {name: HOME, value: /basalt/home}
+        command: ["/bin/bash", "-c"]
+        args:
+        - |
+          set -euo pipefail
+          # The venv's python links the image's python3; the runtime needs nothing else.
+          command -v python3 >/dev/null || { apt-get update -q && apt-get install -y -q --no-install-recommends python3; }
+          exec /basalt/src/b26f3a34bf33/bin/basalt serve --config /etc/basalt/basalt_config.json \
+            --api-key "$VLLM_API_KEY"
+        resources:
+          requests:
+            cpu: 4
+            memory: 108Gi   # whole-node scheduler accounting, as for the vLLM models
+            nvidia.com/gpu: 8
+          limits:
+            cpu: 12
+            memory: 108Gi
+            nvidia.com/gpu: 8
+        volumeMounts:
+        - {name: basalt, mountPath: /basalt}
+        - {name: config, mountPath: /etc/basalt}
+        - {name: dshm, mountPath: /dev/shm}
+        readinessProbe:
+          # /health needs no key (api-key covers /v1/* only) and reports load.percent.
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 60
+          periodSeconds: 15
+          failureThreshold: 160
+      volumes:
+      - {name: basalt, hostPath: {path: /home/cboettig/.cache/basalt, type: Directory}}
+      - {name: config, configMap: {name: basalt-qwen4-config}}
+      - {name: dshm, emptyDir: {medium: Memory, sizeLimit: 8Gi}}
