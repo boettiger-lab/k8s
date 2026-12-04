@@ -6,7 +6,7 @@ Each GPU node serves one model at a time, at a fixed URL:
 |---|---|---|---|
 | <https://vllm-nimbus.carlboettiger.info> | nimbus | `qwen4-35b-a3b` — Qwen4-35B-A3B on the Basalt engine (RadixArk NVFP4 pack, MTP); the vLLM variant is at 0 | DGX Spark GB10 |
 | <https://vllm-nimbus2.carlboettiger.info> | nimbus2 + nimbus4 | `deepseek-v4-flash` — DeepSeek-V4-Flash-0731, DSpark k=5, TP2 | 2× Dell Pro Max GB10 |
-| <https://vllm-nimbus3.carlboettiger.info> | nimbus3 | *nothing* — `qwen38-27b` is at 0 | Dell Pro Max GB10 |
+| <https://vllm-nimbus3.carlboettiger.info> | nimbus3 | `inkling-2-mini` — Inkling-2-Mini on the Basalt engine; the vLLM variant is at 0 | Dell Pro Max GB10 |
 | <https://whisper-cirrus.carlboettiger.info> | cirrus | **speech-to-text**, several models | 2× Quadro RTX 8000 (48 GB each) |
 | <https://vllm-cirrus.carlboettiger.info> | cirrus | *nothing* — see below | — |
 
@@ -48,6 +48,8 @@ If the hub is down, tokens seen in the last minute keep working and others get a
 | `stt-cirrus.yaml` | **Current cirrus workload**: the speaches speech-to-text server (parakeet + whisper) |
 | `qwen3-8-cirrus.yaml`, `gemma4-cirrus.yaml` (google/gemma-4-E2B-it) | LLM Deployments on cirrus, both scaled to 0 since cirrus became an ASR node |
 | `basalt-qwen4-nimbus.yaml` | **Current** nimbus model: Qwen4-35B-A3B on Basalt (github.com/jesdga95/basalt, PR #1263 build), engine comparison vs vLLM (cluster-ops#124) |
+| `basalt-inkling2-nimbus3.yaml` | Inkling-2-Mini on Basalt on nimbus3 (engine comparison vs `inkling2-mini-nimbus3.yaml`, cluster-ops#125) |
+| `build-basalt-inkling2-nimbus3.yaml` | Builds Basalt (inkling2) on nimbus3 and converts the Inkling release to a .basalt pack, no GPU |
 | `build-basalt-qwen4-nimbus.yaml` | Builds Basalt for sm_121 on nimbus and converts the RadixArk NVFP4 checkpoint to a .basalt pack |
 | `qwen4-35b-a3b-nimbus.yaml` | At 0 while Basalt is tested: Qwen4-35B-A3B NVFP4 (local-inference-lab), MTP k=3, n-gram table in unified memory, KV hard-capped |
 | `fetch-qwen4-35b-a3b-nimbus.yaml` | Fetches the three Qwen4 checkpoints (two NVFP4, official FP8) to nimbus |

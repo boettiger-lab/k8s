@@ -47,7 +47,7 @@ metadata:
   labels:
     k8s-app: vllm-nimbus-inkling2-mini
 spec:
-  replicas: 0   # trial; start after MiMo/GLM are at 0
+  replicas: 0   # nimbus3 serves basalt-inkling2 (2026-12-04); one of the two at a time
   strategy:
     type: Recreate
   selector:

@@ -1,0 +1,130 @@
+# Inkling-2-Mini on the Basalt engine, on nimbus3 -- an engine comparison against vLLM
+# (inkling2-mini-nimbus3.yaml), cluster-ops#125. Same endpoint (`vllm-endpoint: nimbus3`,
+# model id `inkling-2-mini`, vllm-api-key), so exactly one of the two may be at 1. What Basalt
+# is, and the hostPath build: basalt-qwen4-nimbus.yaml and build-basalt-inkling2-nimbus3.yaml.
+#
+# Settings match the vLLM Deployment: fp8 KV, 262K context, one request at a time, reasoning
+# effort `medium` as the server default, DSpark drafting (Basalt's default window of 8; vLLM k=7).
+# Same reserves as the Qwen4 test (~12 GiB kept clear on the GB10's shared pool).
+#
+# Pack: /basalt/packs/Inkling-2-Mini-NVFP4-MX8.basalt, sha256
+#   c33a38709def3900d75d5318fd6078286d2634b443afeed901cf39b159034521 (converted without the GPU, beside
+#   the live vLLM model; its hash differs from upstream's published MX8 pack, which has another name
+#   and converter commit).
+#
+# Measured 2026-12-04, this config, nimbus3 (same scripts as vLLM's numbers in inkling2-mini-nimbus3.yaml):
+#   load 4.0 s: 16.0 GiB on the GPU + 1.0 GiB RAM (vLLM: ~7 min incl. image pull).
+#   decode (bench-decode.py, single stream): mean 66.2 tok/s (code 70.3, math 80.9, json 71.2,
+#   prose 51.7, agent 56.7); vLLM 48.8 -> 1.36x. After a 132K-token prompt 37.1 tok/s (vLLM 28.1),
+#   TTFT 41.5 s (vLLM 70.5 s): prefill is also faster here, unlike Qwen4.
+#   tool calls (parallel) and reasoning correct; answers from 51-58K prompts correct.
+#   prompt reuse: exact conversation checkpoints only. In a 3-turn 58K conversation turn 2 reused
+#   21 tokens (16.7 s) and turn 3 reused 57,856 (1.7 s); the same one-shot prompt is not reused.
+#   (`reasoning_effort: none` still reasons: Inkling has effort levels, no off switch, on vLLM too.)
+#   glen numeric: pending.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: basalt-inkling2-config
+  namespace: vllm
+data:
+  basalt_config.json: |
+    {
+      "version": 2,
+      "models": [
+        {
+          "alias": "inkling-2-mini",
+          "model": "/basalt/packs/Inkling-2-Mini-NVFP4-MX8.basalt",
+          "gpu": "0",
+          "kv": "fp8",
+          "max-context": 262144,
+          "max-running": 1,
+          "reasoning-effort": "medium"
+        }
+      ],
+      "engine": {
+        "vram-reserve-mib": 6144,
+        "ram-reserve-mib": 6144
+      },
+      "server": {
+        "host": "0.0.0.0",
+        "port": 8000
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: basalt-inkling2
+  namespace: vllm
+  labels:
+    k8s-app: basalt-nimbus3-inkling2
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      k8s-app: basalt-nimbus3-inkling2
+  template:
+    metadata:
+      labels:
+        k8s-app: basalt-nimbus3-inkling2
+        vllm-endpoint: nimbus3
+    spec:
+      priorityClassName: llm-serving   # evicts GB10 notebooks (priorityclass.yaml)
+      nodeSelector:
+        kubernetes.io/hostname: nimbus3
+      tolerations:
+      - key: dedicated
+        operator: Equal
+        value: gb10
+        effect: NoSchedule
+      runtimeClassName: nvidia
+      containers:
+      - name: basalt
+        image: nvidia/cuda:13.4.3-devel-ubuntu24.04@sha256:5626a7d0ecafe3e7c115a452f6b05f20f214f8509346196a7835b205dc5b7fd9
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8000
+          name: http
+        env:
+        - name: VLLM_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: vllm-api-key
+              key: api-key
+        - {name: HOME, value: /basalt/home}
+        command: ["/bin/bash", "-c"]
+        args:
+        - |
+          set -euo pipefail
+          # The venv's python links the image's python3; the runtime needs nothing else.
+          command -v python3 >/dev/null || { apt-get update -q && apt-get install -y -q --no-install-recommends python3; }
+          exec /basalt/src/b26f3a34bf33/bin/basalt serve --config /etc/basalt/basalt_config.json \
+            --api-key "$VLLM_API_KEY"
+        resources:
+          requests:
+            cpu: 4
+            memory: 108Gi   # whole-node scheduler accounting, as for the vLLM models
+            nvidia.com/gpu: 8
+          limits:
+            cpu: 12
+            memory: 108Gi
+            nvidia.com/gpu: 8
+        volumeMounts:
+        - {name: basalt, mountPath: /basalt}
+        - {name: config, mountPath: /etc/basalt}
+        - {name: dshm, mountPath: /dev/shm}
+        readinessProbe:
+          # /health needs no key (api-key covers /v1/* only) and reports load.percent.
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 60
+          periodSeconds: 15
+          failureThreshold: 160
+      volumes:
+      - {name: basalt, hostPath: {path: /home/cboettig/.cache/basalt, type: Directory}}
+      - {name: config, configMap: {name: basalt-inkling2-config}}
+      - {name: dshm, emptyDir: {medium: Memory, sizeLimit: 8Gi}}
