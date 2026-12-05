@@ -103,6 +103,9 @@
 # per-REQUEST length and does not size the pool, so lowering it to 131072 buys ~3.1x
 # concurrency for free. Raise/lower it to suit the traffic, and re-measure.
 #
+# 300K SINCE 2026-12-05 (was 320K for one day): the KV pool varies ~0.7 GiB between
+# loads at the same settings (4.61-5.33 GiB on the smaller rank), and 320K needs 4.66.
+# Drop caches before a load; a warm page cache costs more.
 # 320K SINCE 2026-12-05: after the driver 580.178 -> 580.196 upgrade the same 0.78 budget
 # left only 4.46 GiB KV (was 6.03), below the 4.78 GiB one 350K request needs, and the
 # head refused to start. 4.46 GiB holds ~326K. Raising --gpu-memory-utilization instead
@@ -363,7 +366,7 @@ spec:
           --pipeline-parallel-size 1 \
           --kv-cache-dtype nvfp4_ds_mla \
           --block-size 256 \
-          --max-model-len 320000 \
+          --max-model-len 300000 \
           --max-num-seqs 2 \
           --max-num-batched-tokens 8192 \
           --max-cudagraph-capture-size 12 \
@@ -625,7 +628,7 @@ spec:
           --pipeline-parallel-size 1 \
           --kv-cache-dtype nvfp4_ds_mla \
           --block-size 256 \
-          --max-model-len 320000 \
+          --max-model-len 300000 \
           --max-num-seqs 2 \
           --max-num-batched-tokens 8192 \
           --max-cudagraph-capture-size 12 \
