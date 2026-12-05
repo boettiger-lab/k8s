@@ -74,6 +74,10 @@ spec:
       labels:
         k8s-app: basalt-nimbus3-inkling2
         vllm-endpoint: nimbus3
+        # /metrics is behind the API key (api-key covers it, not only /v1/*), so the
+        # vllm-auth job scrapes it with the key (prometheus-values.yaml). Basalt answers
+        # Prometheus's Accept header with text format, `basalt_*` names.
+        metrics-auth: bearer
     spec:
       priorityClassName: llm-serving   # evicts GB10 notebooks (priorityclass.yaml)
       nodeSelector:
@@ -120,7 +124,7 @@ spec:
         - {name: config, mountPath: /etc/basalt}
         - {name: dshm, mountPath: /dev/shm}
         readinessProbe:
-          # /health needs no key (api-key covers /v1/* only) and reports load.percent.
+          # /health needs no key and reports load.percent. (/v1/* and /metrics need it.)
           httpGet:
             path: /health
             port: 8000
