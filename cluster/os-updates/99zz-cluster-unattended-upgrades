@@ -47,6 +47,10 @@ Unattended-Upgrade::Package-Blacklist {
 	"libnvidia-";
 	"cuda";
 	"libcuda";
+	// Versioned with the driver, so it can never move while the driver is held:
+	// unattended-upgrades keeps it back. Listed so apt-metrics counts it as held
+	// rather than as an eligible update (false OsSecurityUpdatesNotApplying).
+	"xserver-xorg-video-nvidia";
 	// The kernel and everything versioned with it -- NOT bare "linux-", which
 	// also holds linux-libc-dev, linux-tools-common and linux-crashdump
 	// (ordinary userland, frequent security fixes).
