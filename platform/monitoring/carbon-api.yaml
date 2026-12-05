@@ -73,8 +73,12 @@ data:
         "description": "FP8 weights, NVFP4 KV cache, DSpark speculative decoding (k=5), tensor-parallel across two GB10s; checkpoint -DSpark until 2026-10-28, -0731 since. One card: both serve as deepseek-v4-flash"
       },
       "qwen4-35b-a3b@nimbus": {
-        "display_name": "Qwen4-35B-A3B NVFP4 · MTP k=3 · vLLM qwen4",
-        "description": "35B-A3B MoE + 20B n-gram embedding, sparse attention, MTP speculative decoding (k=3)"
+        "display_name": "Qwen4-35B-A3B NVFP4 · MTP · Basalt",
+        "description": "35B-A3B MoE + 20B n-gram embedding, sparse attention, MTP speculative decoding. Served by vLLM (qwen4 image, MTP k=3) on 2026-12-03/04, by the Basalt engine since 2026-12-04"
+      },
+      "inkling-2-mini@nimbus3": {
+        "display_name": "Inkling-2-Mini NVFP4 · Basalt",
+        "description": "Thinking Machines Inkling-2-Mini, reasoning effort medium. Served by vLLM (DSpark k=7) until 2026-12-04, by the Basalt engine since"
       },
       "qwen3.6-35b-a3b@nimbus": {
         "display_name": "Qwen3.6-35B-A3B NVFP4 · MTP k=3 · vLLM 0.33",
