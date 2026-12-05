@@ -120,4 +120,5 @@ Do one node at a time. Do a GB10 first, as the canary for a driver bump.
 planned outage of the whole cluster: announce it, then upgrade and reboot.
 Pop-forked packages (kernel, NVIDIA driver, anything from `apt.pop-os.org`)
 arrive only this way, because Pop's repo has no separate security pocket.
-They show up as `class="other"` in the metrics.
+apt-metrics counts the held ones (kernel, driver, ZFS) from that repo as
+`class="security_held"`, so `OsMaintenanceDue` fires for cirrus too.

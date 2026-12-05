@@ -11,7 +11,8 @@
 #   node_apt_upgrades_pending{class="security_auto"}  security updates unattended-upgrades
 #                                                     SHOULD install -- nonzero for days = it is broken
 #   node_apt_upgrades_pending{class="security_held"}  security updates we hold on purpose
-#                                                     (kernel/GPU/ZFS) -- a maintenance window is due
+#                                                     (kernel/GPU/ZFS) -- a maintenance window is due.
+#                                                     Also held packages from Pop's own repo (see below)
 #   node_apt_upgrades_pending{class="other"}          everything else (-updates, vendor repos)
 #   node_apt_unattended_upgrades_enabled              APT::Periodic::Unattended-Upgrade != 0
 #   node_apt_unattended_upgrades_last_run_timestamp_seconds
@@ -34,14 +35,28 @@ held() {
     return 1
 }
 
+# Pop!_OS ships its own kernel, NVIDIA driver and ZFS from apt.pop-os.org/release
+# (origin pop-os-release, archive = bare codename, pinned at 1001 above Ubuntu).
+# That repo has no -security pocket, so these never look like security updates,
+# yet each carries the security fixes for the kernel/driver/ZFS it replaces.
+# Without this, cirrus's held updates counted as "other" and OsMaintenanceDue
+# could never fire for it (found 2026-12-05 with kernel, driver and ZFS behind).
+# Checked only for packages the blacklist already holds; others stay "other".
+from_pop_release() {  # $1 package, $2 candidate version
+    apt-cache madison "$1" 2>/dev/null | grep -F "| $2 |" | grep -q 'apt\.pop-os\.org/release '
+}
+
 sec_auto=0; sec_held=0; other=0
 # Lines look like: openssl/jammy-security,jammy-updates 3.0.2-0ubuntu1.29 amd64 [upgradable from: ...]
 while read -r line; do
     [[ "$line" == */* ]] || continue
     pkg="${line%%/*}"
     archives="${line#*/}"; archives="${archives%% *}"
+    ver="${line#* }"; ver="${ver%% *}"
     if [[ ",$archives," == *-security,* ]]; then
         if held "$pkg"; then sec_held=$((sec_held+1)); else sec_auto=$((sec_auto+1)); fi
+    elif held "$pkg" && from_pop_release "$pkg" "$ver"; then
+        sec_held=$((sec_held+1))
     else
         other=$((other+1))
     fi
