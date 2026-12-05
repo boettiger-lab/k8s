@@ -103,6 +103,12 @@
 # per-REQUEST length and does not size the pool, so lowering it to 131072 buys ~3.1x
 # concurrency for free. Raise/lower it to suit the traffic, and re-measure.
 #
+# 320K SINCE 2026-12-05: after the driver 580.178 -> 580.196 upgrade the same 0.78 budget
+# left only 4.46 GiB KV (was 6.03), below the 4.78 GiB one 350K request needs, and the
+# head refused to start. 4.46 GiB holds ~326K. Raising --gpu-memory-utilization instead
+# was rejected: at 0.78 the lowest MemFree over 8 days of serving was 6.6 GiB on nimbus2,
+# only 2.2 GiB above the 4.4 GiB low watermark, and each +0.01 costs 1.2 GiB more.
+#
 # --max-num-seqs 2 ON PURPOSE. Decode is cross-node TP2: a 2nd stream drops each request
 # to ~30 tok/s (aggregate 53 -> 60), and two long agentic sessions already fill ~60% of
 # the pool. A 3rd request therefore WAITS in vLLM's queue instead of slowing everyone.
@@ -357,7 +363,7 @@ spec:
           --pipeline-parallel-size 1 \
           --kv-cache-dtype nvfp4_ds_mla \
           --block-size 256 \
-          --max-model-len 350000 \
+          --max-model-len 320000 \
           --max-num-seqs 2 \
           --max-num-batched-tokens 8192 \
           --max-cudagraph-capture-size 12 \
@@ -619,7 +625,7 @@ spec:
           --pipeline-parallel-size 1 \
           --kv-cache-dtype nvfp4_ds_mla \
           --block-size 256 \
-          --max-model-len 350000 \
+          --max-model-len 320000 \
           --max-num-seqs 2 \
           --max-num-batched-tokens 8192 \
           --max-cudagraph-capture-size 12 \
