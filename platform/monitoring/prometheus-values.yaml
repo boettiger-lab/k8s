@@ -432,6 +432,51 @@ serverFiles:
             expr: label_replace(label_replace(DCGM_FI_DEV_GPU_TEMP_CELSIUS, "Hostname", "$1", "hostname", "(.+)"), "hostname", "", "", "")
           - record: DCGM_FI_DEV_FB_USED
             expr: label_replace(label_replace(DCGM_FI_DEV_FB_USED_BYTES / 1048576, "Hostname", "$1", "hostname", "(.+)"), "hostname", "", "", "")
+      # Basalt (services/vllm/basalt-*.yaml) exports `basalt_*` metrics, and the carbon
+      # dashboard reads vLLM's `vllm:*` names. These re-create the series the dashboard
+      # uses under the vLLM names, keeping every label (node, namespace, model_name, pod
+      # from the vllm-auth job), so a Basalt model gets a card like any vLLM one. Only
+      # direct equivalents: Basalt has no KV-usage or queue-time series, so those card
+      # fields stay empty. Counters stay counters (recorded as is, so rate/increase and
+      # resets behave). A pod exports one engine's names, so nothing is counted twice.
+      - name: basalt-as-vllm
+        interval: 30s
+        rules:
+          - record: vllm:num_requests_running
+            expr: basalt_requests_running
+          - record: vllm:num_requests_waiting
+            expr: basalt_requests_waiting
+          - record: vllm:prompt_tokens_total
+            expr: basalt_prompt_tokens_total
+          - record: vllm:generation_tokens_total
+            expr: basalt_generation_tokens_total
+          # One series per finished_reason, like vLLM's.
+          - record: vllm:request_success_total
+            expr: basalt_requests_finished_total
+          - record: vllm:prefix_cache_hits_total
+            expr: basalt_prefix_cache_hit_tokens_total
+          - record: vllm:prefix_cache_queries_total
+            expr: basalt_prefix_cache_query_tokens_total
+          - record: vllm:spec_decode_num_draft_tokens_total
+            expr: basalt_draft_tokens_total
+          - record: vllm:spec_decode_num_accepted_tokens_total
+            expr: basalt_draft_tokens_accepted_total
+          # The dashboard's decode rate is generated tokens / summed inter-token time;
+          # Basalt's total time spent generating is that same denominator.
+          - record: vllm:inter_token_latency_seconds_sum
+            expr: basalt_decode_seconds_total
+          - record: vllm:time_to_first_token_seconds_bucket
+            expr: basalt_time_to_first_token_seconds_bucket
+          - record: vllm:time_to_first_token_seconds_sum
+            expr: basalt_time_to_first_token_seconds_sum
+          - record: vllm:time_to_first_token_seconds_count
+            expr: basalt_time_to_first_token_seconds_count
+          - record: vllm:e2e_request_latency_seconds_bucket
+            expr: basalt_request_duration_seconds_bucket
+          - record: vllm:e2e_request_latency_seconds_sum
+            expr: basalt_request_duration_seconds_sum
+          - record: vllm:e2e_request_latency_seconds_count
+            expr: basalt_request_duration_seconds_count
   alerting_rules.yml:
     groups:
       - name: nodes
