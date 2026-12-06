@@ -1,0 +1,51 @@
+# Fetch the two Qwen4-35B-A3B NVFP4 contenders into nimbus's HF cache. Re-running resumes.
+#   local-inference-lab: modelopt_mixed (NVFP4 experts, MXFP8 attention, FP8 PLE), 42.5 GiB,
+#     card gives a vLLM command -- the primary candidate.
+#   RadixArk: NVFP4 experts + FP8 PLE, attention/MTP BF16, 43.7 GiB, validated on SGLang
+#     only (GSM8K/AIME parity with BF16 on the card) -- the contender.
+#   Qwen FP8: first-party, the vLLM recipe default, 56 GiB -- quality reference.
+#
+# Memory request is tiny on purpose: the serving pod's 108Gi request (scheduler
+# accounting) leaves ~0.9Gi allocatable on the box, and hf download needs little.
+#
+#   kubectl apply -f fetch-qwen4-35b-a3b-nimbus.yaml
+#   kubectl -n vllm logs -f job/fetch-qwen4-35b-a3b-nimbus
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: fetch-qwen4-35b-a3b-nimbus
+  namespace: vllm
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      restartPolicy: OnFailure
+      nodeSelector:
+        kubernetes.io/hostname: nimbus
+      tolerations:
+      - {key: dedicated, operator: Equal, value: gb10, effect: NoSchedule}
+      containers:
+      - name: fetch
+        image: python:3.12-bookworm
+        env:
+        - {name: HF_HOME, value: /hf}
+        - name: HF_TOKEN
+          valueFrom: {secretKeyRef: {name: huggingface-token, key: token}}
+        command: ["bash", "-c"]
+        args:
+        - |
+          set -euo pipefail
+          pip install -q 'huggingface_hub[cli]==0.36.0'
+          hf download local-inference-lab/Qwen4-35B-A3B-NVFP4 --revision 42496ec4a707b56858943534cf3cd5b5aab93f15
+          du -shL /hf/hub/models--local-inference-lab--Qwen4-35B-A3B-NVFP4/snapshots/*
+          hf download RadixArk/Qwen4-35B-A3B-NVFP4 --revision 7d83fac3c8f038eebf69d6373e332853fb5001a7
+          du -shL /hf/hub/models--RadixArk--Qwen4-35B-A3B-NVFP4/snapshots/*
+          hf download Qwen/Qwen4-35B-A3B-FP8 --revision 4d35041fcd017a5608bd83bb65388757919d029c
+          du -shL /hf/hub/models--Qwen--Qwen4-35B-A3B-FP8/snapshots/*
+        resources:
+          requests: {cpu: 500m, memory: 256Mi}
+          limits: {memory: 4Gi}
+        volumeMounts:
+        - {name: hf, mountPath: /hf}
+      volumes:
+      - {name: hf, hostPath: {path: /home/cboettig/.cache/huggingface, type: Directory}}

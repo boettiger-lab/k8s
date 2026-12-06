@@ -1,0 +1,154 @@
+# Qwen4-35B-A3B NVFP4 + MTP k=3 on nimbus -- successor to qwen36-35b-a3b (same box, same
+# `vllm-endpoint: nimbus`; scale that to 0 first).
+#
+# Endpoint: https://vllm-nimbus.carlboettiger.info  (model id `qwen4-35b-a3b`)
+#
+# Architecture (Qwen4 = the Flash-Next family): 35B-A3B MoE + 20B n-gram (PLE) embedding
+# table + 2B MTP, 3:1 Gated DeltaNet : Qwen Sparse Attention (indexer, 2048-token budget),
+# 1M native context, vision tower. KV is QAT-trained for NVFP4.
+#
+# Checkpoint choice (2026-12-03, all three fetched to nimbus by fetch-qwen4-35b-a3b-nimbus.yaml):
+#   local-inference-lab/Qwen4-35B-A3B-NVFP4  42.5 GiB = 23.4 GPU + 19.1 FP8 PLE. modelopt_mixed
+#     (NVFP4 experts, MXFP8 attention). Its card gives the vLLM command. <-- this manifest
+#   RadixArk/Qwen4-35B-A3B-NVFP4             43.7 GiB, BF16 attention/MTP, eval parity on its
+#     card, SGLang-only validation. Contender.
+#   Qwen/Qwen4-35B-A3B-FP8                   56 GiB, first-party, the vLLM recipe default.
+#     Quality reference. BF16 (72.7 GPU + 41 PLE) does not fit one GB10.
+#
+# Recipe: recipes.vllm.ai/Qwen/Qwen4-35B-A3B (no GB10 view for the FP8 variant) + the
+# local-inference-lab card (KV fp8, see the flag). Deviation:
+# --kv-cache-memory hard cap instead of --gpu-memory-utilization, because vLLM puts the PLE
+# table in "host RAM", which on a GB10 is the same pool, and the Flash-Next precedent
+# (qwen38-flashnext-nimbus.yaml) is that the fraction alone overcommits the box.
+#
+# Tool/reasoning parsers are `qwen4` (new in the qwen4 image). Tokenizer is remote code.
+#
+# Measured 2026-12-04, this config (vLLM qwen4 day-0 image, one GB10):
+#   load: weights 23.71 GiB in 31 s, engine init 110 s; KV pool 8 GiB = 608,676 tokens
+#   (2.3x a 262K request); node MemAvailable ~35 GiB after start (fetch Job's page cache in use).
+#   decode (bench-decode.py, single stream): mean 48.9 tok/s (code 48.8, math 59.0, json 52.2,
+#   prose 43.6, agent 41.1), MTP 2.2 tokens/step; 43.5 tok/s after a 120K-token prompt,
+#   TTFT 18.4 s there (~6.5K tok/s prefill). Nearly flat with context (sparse attention), but
+#   well under Qwen3.6's 117 / 80 on v0.33. Tool calls (parallel), reasoning
+#   (and reasoning_effort=off), and prefix caching at 70K tokens all correct.
+#   glen numeric: pending. Variant screen: cluster-ops#124.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: qwen4-35b-a3b
+  namespace: vllm
+  labels:
+    k8s-app: vllm-nimbus-qwen4
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      k8s-app: vllm-nimbus-qwen4
+  template:
+    metadata:
+      labels:
+        k8s-app: vllm-nimbus-qwen4
+        vllm-endpoint: nimbus
+    spec:
+      priorityClassName: llm-serving   # evicts GB10 notebooks (priorityclass.yaml)
+      nodeSelector:
+        kubernetes.io/hostname: nimbus
+      tolerations:
+      - key: dedicated
+        operator: Equal
+        value: gb10
+        effect: NoSchedule
+      runtimeClassName: nvidia
+      containers:
+      - name: vllm
+        # Day-0 multi-arch tag `qwen4`, pinned by digest (2026-12-04).
+        image: vllm/vllm-openai:qwen4@sha256:63a160daa7b2c7eac713d2097c6d84d52d4ccf9a935788acdd610a563d39d286
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8000
+          name: http
+        env:
+        - name: VLLM_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: vllm-api-key
+              key: api-key
+        - name: HF_HOME
+          value: /hf
+        - name: HF_HUB_OFFLINE
+          value: "1"
+        - name: VLLM_USE_RUST_FRONTEND
+          value: "1"
+        - name: MAX_JOBS
+          value: "4"
+        command: ["/bin/bash", "-c"]
+        args:
+        - |
+          set -euo pipefail
+          # Array, not backslash continuations: a `#` comment inside a `\`-continued
+          # command silently truncates the rest of it.
+          ARGS=(
+            --revision 42496ec4a707b56858943534cf3cd5b5aab93f15
+            --served-model-name qwen4-35b-a3b
+            --host 0.0.0.0 --port 8000
+            --quantization modelopt_mixed
+            --trust-remote-code
+            # Hard cap (bytes) on the KV pool. 8 GiB is far more than 262K tokens need at
+            # NVFP4 (10 QSA layers x 2 KV heads).
+            --kv-cache-memory 8589934592
+            # In this build the cap does NOT lift the startup check "free memory >=
+            # utilization x total", and the default here is 0.92 (112 GiB): the first load
+            # failed with 98.45 GiB free. A low value only satisfies that check.
+            --gpu-memory-utilization 0.55
+            --max-model-len 262144
+            --max-num-seqs 1
+            --max-num-batched-tokens 8192
+            # fp8, as the checkpoint card says. nvfp4 (the official recipe; the model is QAT'd
+            # for it) fails on SM12x in this image: "QSA NVFP4 on SM12x requires
+            # cake_qsa_nvfp4 kernel sources". At 262K the KV is ~2 GiB either way.
+            --kv-cache-dtype fp8
+            --attention-config.indexer_kv_dtype fp8
+            --enable-prefix-caching
+            --enable-chunked-prefill
+            --speculative-config '{"method":"mtp","num_speculative_tokens":3,"index_share_for_mtp_iteration":true}'
+            --enable-auto-tool-choice
+            --tool-call-parser qwen4
+            --reasoning-parser qwen4
+            --override-generation-config '{"max_new_tokens": 32768}'
+            --enable-log-requests --max-log-len 2000
+          )
+          exec vllm serve local-inference-lab/Qwen4-35B-A3B-NVFP4 "${ARGS[@]}"
+        resources:
+          requests:
+            cpu: 4
+            # Scheduler accounting: whole node, so nothing lands beside the model
+            # (cgroups never see its CUDA allocations). See qwen36-35b-a3b-nimbus.yaml.
+            memory: 108Gi
+            nvidia.com/gpu: 8
+          limits:
+            cpu: 12
+            memory: 108Gi
+            nvidia.com/gpu: 8
+        volumeMounts:
+        - name: dshm
+          mountPath: /dev/shm
+        - name: hf-cache
+          mountPath: /hf
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 120
+          periodSeconds: 15
+          failureThreshold: 160
+      volumes:
+      - name: dshm
+        emptyDir:
+          medium: Memory
+          sizeLimit: 8Gi
+      - name: hf-cache
+        hostPath:
+          path: /home/cboettig/.cache/huggingface
+          type: Directory
