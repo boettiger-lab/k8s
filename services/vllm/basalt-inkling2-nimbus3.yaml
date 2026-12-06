@@ -7,12 +7,20 @@
 # effort `medium` as the server default, DSpark drafting (Basalt's default window of 8; vLLM k=7).
 # Same reserves as the Qwen4 test (~12 GiB kept clear on the GB10's shared pool).
 #
-# Pack: /basalt/packs/Inkling-2-Mini-NVFP4-MX8.basalt, sha256
-#   c33a38709def3900d75d5318fd6078286d2634b443afeed901cf39b159034521 (converted without the GPU, beside
-#   the live vLLM model; its hash differs from upstream's published MX8 pack, which has another name
-#   and converter commit).
+# Engine and pack (build-basalt-inkling2-nimbus3.yaml): Basalt v0.7.0 @ bf55f01d and the published
+#   pack, /basalt/packs/jesdga-inkling2-9a5ef39/Inkling-2-Mini-NVFP4-MX8.basalt, sha256
+#   28ec70723feaa037942a02f55b9d5e898276f3e62a3b1fa083745f932a041b99. v0.7.0's draft window
+#   default is 16 (was 8).
 #
-# Measured 2026-12-04, this config, nimbus3 (same scripts as vLLM's numbers in inkling2-mini-nimbus3.yaml):
+# Measured 2026-12-06, v0.7.0 + published pack, nimbus3: load 4.2 s, 16.0 GiB GPU + 1.0 GiB RAM.
+#   decode mean 66.1 tok/s (code 74.9, math 63.2, json 71.8, prose 53.5, agent 67.3): no change
+#   from the first build. After a 132K prompt 40.4 tok/s (was 37.1), TTFT 40.9 s. Window 8 on
+#   v0.7.0 was no better (57.7 mean; at temperature 1.0 single categories swing by 2x between
+#   runs). Parallel tool calls correct.
+#
+# First deployment (2026-12-04): PR #1263 @ b26f3a34, pack converted here from
+#   thinkingmachines/Inkling-2-Mini @ b85c3cfa (sha256 c33a3870..., same MX8 form).
+# Measured 2026-12-04, first build, nimbus3 (same scripts as vLLM's numbers in inkling2-mini-nimbus3.yaml):
 #   load 4.0 s: 16.0 GiB on the GPU + 1.0 GiB RAM (vLLM: ~7 min incl. image pull).
 #   decode (bench-decode.py, single stream): mean 66.2 tok/s (code 70.3, math 80.9, json 71.2,
 #   prose 51.7, agent 56.7); vLLM 48.8 -> 1.36x. After a 132K-token prompt 37.1 tok/s (vLLM 28.1),
@@ -37,7 +45,7 @@ data:
       "models": [
         {
           "alias": "inkling-2-mini",
-          "model": "/basalt/packs/Inkling-2-Mini-NVFP4-MX8.basalt",
+          "model": "/basalt/packs/jesdga-inkling2-9a5ef39/Inkling-2-Mini-NVFP4-MX8.basalt",
           "gpu": "0",
           "kv": "fp8",
           "max-context": 262144,
@@ -108,7 +116,7 @@ spec:
           set -euo pipefail
           # The venv's python links the image's python3; the runtime needs nothing else.
           command -v python3 >/dev/null || { apt-get update -q && apt-get install -y -q --no-install-recommends python3; }
-          exec /basalt/src/b26f3a34bf33/bin/basalt serve --config /etc/basalt/basalt_config.json \
+          exec /basalt/src/bf55f01d0fca/bin/basalt serve --config /etc/basalt/basalt_config.json \
             --api-key "$VLLM_API_KEY"
         resources:
           requests:
