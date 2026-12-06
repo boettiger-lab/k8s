@@ -5,37 +5,41 @@
 #
 # Basalt (github.com/jesdga95/basalt) is a single-user engine for Blackwell, with its own
 # .basalt pack format and OpenAI + Anthropic APIs. On a GB10 its planner budgets from the
-# host's MemAvailable, because the GPU shares the memory pool. Its Qwen4 page says the port
-# is "not validated on real weights" (checked against tiny random models, provisional
-# config), so glen quality matters as much as speed here.
+# host's MemAvailable, because the GPU shares the memory pool. glen quality matters as much
+# as speed here.
 #
-# The engine and pack come from build-basalt-qwen4-nimbus.yaml (PR #1263 @ b26f3a34, built
-# for sm_121, pack converted from RadixArk's NVFP4). They live on nimbus's hostPath, so the
-# Deployment runs them from the same CUDA image the build used.
+# The engine and pack come from build-basalt-qwen4-nimbus.yaml: Basalt v0.7.0 @ bf55f01d,
+# built for sm_121, and the published pack jesdga/Qwen4-35B-A3B-Basalt @ 6c7102b. They live
+# on nimbus's hostPath, so the Deployment runs them from the same CUDA image the build used.
 #
 # Settings match the vLLM test where they can: 262K context, one request at a time, int8 KV
-# (nearest to vLLM's fp8), the default MTP window, no vision. relaxed-drafting stays off
-# because it changes output. Reserves: vram-reserve-mib (graphs, scratch) plus
-# ram-reserve-mib (the rest of the system). They come out of the same pool on a GB10 and
-# together keep ~12 GiB clear, above gpu-hang-watchdog's 8 GiB floor.
+# (nearest to vLLM's fp8), no vision. Drafting is the default: on one card that is the pack's
+# DFlash 2 block drafter (`"drafter": "mtp"` picks the MTP head); greedy output is the same
+# either way. relaxed-drafting stays off because it changes output. Reserves:
+# vram-reserve-mib (graphs, scratch) plus ram-reserve-mib (the rest of the system). They come
+# out of the same pool on a GB10 and together keep ~12 GiB clear, above gpu-hang-watchdog's
+# 8 GiB floor.
 #
-# Pack: /basalt/packs/Qwen4-35B-A3B-NVFP4.basalt, 45,371,275,438 B, sha256
-#   37256258bf0975e6c80df365218c4344d4bcf128ed5dfa3628671a09fc73f084 (converted in ~3 min).
+# Pack: /basalt/packs/jesdga-qwen4-6c7102b/Qwen4-35B-A3B-NVFP4.basalt, 34,384,266,479 B,
+#   sha256 bf3508be2b110236fe6142182821ef774a7dce3fa18f0c5dc94cd7c49d2531fb.
 #
-# Measured 2026-12-04, this config, one GB10 (same scripts as the vLLM baseline):
-#   load 5.2 s: 19.2 GiB on the GPU + 0.5 GiB RAM, every expert resident. The n-gram table is
-#   read from the file as needed (page cache), not held. Elastic KV 0.4 -> 3.3 GiB.
-#   decode (bench-decode.py, single stream): mean 81.1 tok/s (code 80.1, math 86.0, json 90.2,
-#   prose 71.8, agent 77.5); 62.9 tok/s after a 120K-token prompt. vLLM: 48.9 / 43.5.
-#   prefill: 120K prompt TTFT 29.9 s (~4.0K tok/s), 70K cold 18-19 s; vLLM is faster (18.4 s
-#   at 120K).
+# Measured 2026-12-06, v0.7.0 + published pack (DFlash 2), one GB10, same scripts as before:
+#   load 8.2 s: 19.1 GiB on the GPU + 0.5 GiB RAM, every expert resident. Elastic KV 0.1 -> 3.0 GiB.
+#   decode (bench-decode.py, single stream): mean 127.6 tok/s (code 112.2, math 184.0, json
+#   157.0, prose 93.5, agent 91.4); 87.7 tok/s after a 120K-token prompt.
+#   prefill: 120K prompt TTFT 17.4 s (~6.9K tok/s), now ahead of vLLM (18.4 s).
+#   tool calls (parallel) and reasoning are correct. A community GB10 run of an earlier main
+#   (basalt#1444, 66K context) reports a 181.5 tok/s mean over Basalt's own, more draftable mix.
+#
+# Measured 2026-12-04, PR #1263 @ b26f3a34 + a pack converted from RadixArk's NVFP4 (MTP only):
+#   decode mean 81.1 tok/s (code 80.1, math 86.0, json 90.2, prose 71.8, agent 77.5); 62.9 tok/s
+#   after a 120K-token prompt. vLLM: 48.9 / 43.5. 120K prompt TTFT 29.9 s.
 #   prompt reuse: a conversation EXTENDED by a turn reuses ~77.8K cached tokens (0.4-0.5 s per
 #   turn, answers correct). The SAME one-shot prompt sent again is NOT reused (16.7 s), where
 #   vLLM's prefix cache answers in 0.5 s.
-#   tool calls (parallel), reasoning, and reasoning_effort=none are correct. One leak: at
-#   reasoning_effort=low a 70K-prompt answer came back as 'HELIOTROPE</think>HELIOTROPE'.
-#   glen numeric (20 questions x 3 trials, bench MCP c430e18c, glen v4.12.1, 2026-12-04, flight
-#   n1204-basalt-qwen4, unpublished): 60/60 pass, 31.9 s median per cell, 66.8 tok/s median.
+#   One leak: at reasoning_effort=low a 70K-prompt answer came back as 'HELIOTROPE</think>HELIOTROPE'.
+#   glen numeric (20 questions x 3 trials, bench MCP c430e18c, glen v4.12.1, flight
+#   n1204-basalt-qwen4): 60/60 pass, 31.9 s median per cell, 66.8 tok/s median.
 #   Qwen3.6 on vLLM, same questions (r1202, glen v4.9.1, older app commits): 55/60, 35.6 s, 90.1.
 #   Variant screen: cluster-ops#124.
 apiVersion: v1
@@ -50,7 +54,7 @@ data:
       "models": [
         {
           "alias": "qwen4-35b-a3b",
-          "model": "/basalt/packs/Qwen4-35B-A3B-NVFP4.basalt",
+          "model": "/basalt/packs/jesdga-qwen4-6c7102b/Qwen4-35B-A3B-NVFP4.basalt",
           "gpu": "0",
           "kv": "int8",
           "max-context": 262144,
@@ -120,7 +124,7 @@ spec:
           set -euo pipefail
           # The venv's python links the image's python3; the runtime needs nothing else.
           command -v python3 >/dev/null || { apt-get update -q && apt-get install -y -q --no-install-recommends python3; }
-          exec /basalt/src/b26f3a34bf33/bin/basalt serve --config /etc/basalt/basalt_config.json \
+          exec /basalt/src/bf55f01d0fca/bin/basalt serve --config /etc/basalt/basalt_config.json \
             --api-key "$VLLM_API_KEY"
         resources:
           requests:
