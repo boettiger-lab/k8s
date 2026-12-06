@@ -1,0 +1,82 @@
+# Build Basalt (github.com/jesdga95/basalt) on nimbus and convert Qwen4-35B-A3B into a
+# .basalt pack, for the engine comparison in cluster-ops#124. Basalt is a single-user
+# inference engine for Blackwell (sm_120 cards, and sm_121 GB10s); see basalt-qwen4-nimbus.yaml.
+#
+# - Basalt PR #1263 head (b26f3a34, 2026-12-04, not yet merged). Qwen4 landed on main in
+#   #1242, after v0.6.2, but main alone refuses to start the 35B-A3B: it has no expert profile
+#   for the qwen4exp-40x256 shape ("verify: needs the profile-filled VRAM expert tier"). #1263
+#   ships the profile, fixes a crash with two requests at once, and adds Qwen's own chat
+#   encoder. Built for sm_121 with only `qwen4exp`.
+# - The pack is converted here from RadixArk/Qwen4-35B-A3B-NVFP4, already in nimbus's HF cache
+#   (fetch-qwen4-35b-a3b-nimbus.yaml). Basalt's Qwen4 page says this keeps RadixArk's calibrated
+#   expert codes and scales and scores closer to BF16 than its own rounding. The official FP8
+#   does NOT convert at b26f3a34: CheckpointExperts' `known` set lacks "weight_scale_inv"
+#   (basalt#1256, one-line fix posted, unmerged). Dense weights go to Q6_K/Q8_0 and the n-gram
+#   table to Q8_0. The converter can quantize on the GPU (tools/convert/fp4q_cuda), so this Job
+#   takes all 8 slices: scale the nimbus model to 0 first.
+# - Everything lands on a hostPath, /home/cboettig/.cache/basalt: src/<sha> (the tree with bin/
+#   and .venv, which is the install root), packs/, and home/. A rerun skips whatever is
+#   already done.
+#
+#   kubectl apply -f build-basalt-qwen4-nimbus.yaml
+#   kubectl -n vllm logs -f job/build-basalt-qwen4-nimbus
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: build-basalt-qwen4-nimbus
+  namespace: vllm
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      nodeSelector:
+        kubernetes.io/hostname: nimbus
+      tolerations:
+      - {key: dedicated, operator: Equal, value: gb10, effect: NoSchedule}
+      runtimeClassName: nvidia
+      containers:
+      - name: build
+        image: nvidia/cuda:13.4.3-devel-ubuntu24.04@sha256:5626a7d0ecafe3e7c115a452f6b05f20f214f8509346196a7835b205dc5b7fd9
+        env:
+        - {name: SHA, value: b26f3a34bf338c90c0c524edb4dd1913ee46ed45}
+        - {name: CKPT, value: /hf/hub/models--RadixArk--Qwen4-35B-A3B-NVFP4/snapshots/7d83fac3c8f038eebf69d6373e332853fb5001a7}
+        - {name: PACK, value: /basalt/packs/Qwen4-35B-A3B-NVFP4.basalt}
+        - {name: CUDACXX, value: /usr/local/cuda/bin/nvcc}
+        command: ["bash", "-c"]
+        args:
+        - |
+          set -euxo pipefail
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends git cmake g++ python3 python3-venv python3-dev ca-certificates
+          SRC=/basalt/src/${SHA:0:12}
+          if [ ! -x "$SRC/bin/basalt" ]; then
+            rm -rf "$SRC"
+            git clone https://github.com/jesdga95/basalt "$SRC"
+            cd "$SRC"
+            git fetch origin pull/1263/head
+            git checkout "$SHA"
+            cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=121 -DBASALT_MODELS=qwen4exp
+            # -j8, not -j20: nvcc is memory-hungry and the GB10s' history says leave headroom.
+            cmake --build build -j8
+          fi
+          cd "$SRC"
+          ls -l bin/
+          [ -x .venv/bin/python ] || { python3 -m venv .venv && .venv/bin/pip install -q -r requirements.txt; }
+          mkdir -p /basalt/packs /basalt/home
+          if [ ! -s "$PACK" ]; then
+            .venv/bin/python tools/convert/convert.py --checkpoint "$CKPT" --out "$PACK.tmp" \
+              --name qwen4-35b-a3b --workers 8 --force
+            mv "$PACK.tmp" "$PACK"
+          fi
+          ls -l /basalt/packs
+          sha256sum "$PACK"
+        resources:
+          requests: {cpu: "8", memory: 16Gi, nvidia.com/gpu: 8}
+          limits: {memory: 64Gi, nvidia.com/gpu: 8}
+        volumeMounts:
+        - {name: basalt, mountPath: /basalt}
+        - {name: hf, mountPath: /hf, readOnly: true}
+      volumes:
+      - {name: basalt, hostPath: {path: /home/cboettig/.cache/basalt, type: DirectoryOrCreate}}
+      - {name: hf, hostPath: {path: /home/cboettig/.cache/huggingface, type: Directory}}
