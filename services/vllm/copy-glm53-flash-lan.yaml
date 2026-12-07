@@ -1,0 +1,162 @@
+# Copy nvidia/GLM-5.3-Flash-FP4-Local (165.3 GiB) between GB10s over the 10G office LAN
+# (the XS512EM switch, ~9.4 Gb/s) instead of downloading it again over the 1G campus uplink.
+# Used 2026-12-07 to move GLM from nimbus+nimbus3 to nimbus2+nimbus4: nimbus -> nimbus2 and
+# nimbus3 -> nimbus4, both at once.
+#
+# Each source runs a read-only rsync daemon on its LAN address (hostNetwork, port 8730) that
+# admits only its destination; each destination Job pulls the repo's own directory (blobs/,
+# snapshots/, refs/: not a Xet layout, so the bytes are all inside it), then checks the shards
+# like fetch-glm53-flash.yaml. For another pair, change the hostnames and the two addresses.
+#
+#   kubectl apply -f copy-glm53-flash-lan.yaml
+#   kubectl -n vllm logs -f job/copy-glm53-nimbus2     # and job/copy-glm53-nimbus4
+#   kubectl -n vllm delete -f copy-glm53-flash-lan.yaml   # afterwards: stops the daemons
+#
+# The copy fills page cache on both ends: drop caches (drop-caches-nimbus.yaml) before a load.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: copy-glm53-lan
+  namespace: vllm
+data:
+  serve.sh: |
+    set -euo pipefail
+    apt-get update -q && apt-get install -y -q --no-install-recommends rsync
+    du -sh /hf/hub/models--nvidia--GLM-5.3-Flash-FP4-Local
+    cat > /tmp/rsyncd.conf <<EOF
+    port = 8730
+    use chroot = no
+    [hub]
+      path = /hf/hub
+      read only = yes
+      hosts allow = $ALLOW
+      hosts deny = *
+    EOF
+    exec rsync --daemon --no-detach --config=/tmp/rsyncd.conf --log-file=/dev/stdout
+  pull.sh: |
+    set -euo pipefail
+    apt-get update -q && apt-get install -y -q --no-install-recommends rsync
+    M=models--nvidia--GLM-5.3-Flash-FP4-Local
+    until rsync --port 8730 "$SRC::hub/" >/dev/null 2>&1; do echo "waiting for $SRC"; sleep 5; done
+    # --delete clears any partial (.incomplete) blobs left by an interrupted HF download.
+    rsync -a --delete --info=progress2 --port 8730 "$SRC::hub/$M/" "/hf/hub/$M/"
+    S="/hf/hub/$M/snapshots/$(cat /hf/hub/$M/refs/main)"
+    echo "shards: $(find -L "$S" -name '*.safetensors' | wc -l)"
+    echo "broken links:"; find "$S" -type l ! -exec test -e {} \; -print
+    du -shL "$S"
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: copy-glm53-src-nimbus
+  namespace: vllm
+  labels: {app: copy-glm53-lan}
+spec:
+  restartPolicy: Never
+  nodeSelector: {kubernetes.io/hostname: nimbus}
+  tolerations:
+  - {key: dedicated, operator: Equal, value: gb10, effect: NoSchedule}
+  hostNetwork: true
+  containers:
+  - name: rsyncd
+    image: python:3.12-bookworm
+    command: ["bash", "/scripts/serve.sh"]
+    env:
+    - {name: ALLOW, value: 128.32.85.173}   # nimbus2
+    resources:
+      requests: {cpu: 500m, memory: 256Mi}
+      limits: {memory: 4Gi}
+    volumeMounts:
+    - {name: hf, mountPath: /hf, readOnly: true}
+    - {name: scripts, mountPath: /scripts}
+  volumes:
+  - {name: hf, hostPath: {path: /home/cboettig/.cache/huggingface, type: Directory}}
+  - {name: scripts, configMap: {name: copy-glm53-lan}}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: copy-glm53-src-nimbus3
+  namespace: vllm
+  labels: {app: copy-glm53-lan}
+spec:
+  restartPolicy: Never
+  nodeSelector: {kubernetes.io/hostname: nimbus3}
+  tolerations:
+  - {key: dedicated, operator: Equal, value: gb10, effect: NoSchedule}
+  hostNetwork: true
+  containers:
+  - name: rsyncd
+    image: python:3.12-bookworm
+    command: ["bash", "/scripts/serve.sh"]
+    env:
+    - {name: ALLOW, value: 128.32.85.243}   # nimbus4
+    resources:
+      requests: {cpu: 500m, memory: 256Mi}
+      limits: {memory: 4Gi}
+    volumeMounts:
+    - {name: hf, mountPath: /hf, readOnly: true}
+    - {name: scripts, mountPath: /scripts}
+  volumes:
+  - {name: hf, hostPath: {path: /home/cboettig/.cache/huggingface, type: Directory}}
+  - {name: scripts, configMap: {name: copy-glm53-lan}}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: copy-glm53-nimbus2
+  namespace: vllm
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      restartPolicy: OnFailure
+      nodeSelector: {kubernetes.io/hostname: nimbus2}
+      tolerations:
+      - {key: dedicated, operator: Equal, value: gb10, effect: NoSchedule}
+      hostNetwork: true
+      containers:
+      - name: pull
+        image: python:3.12-bookworm
+        command: ["bash", "/scripts/pull.sh"]
+        env:
+        - {name: SRC, value: 128.32.85.239}   # nimbus
+        resources:
+          requests: {cpu: "1", memory: 512Mi}
+          limits: {memory: 4Gi}
+        volumeMounts:
+        - {name: hf, mountPath: /hf}
+        - {name: scripts, mountPath: /scripts}
+      volumes:
+      - {name: hf, hostPath: {path: /home/cboettig/.cache/huggingface, type: Directory}}
+      - {name: scripts, configMap: {name: copy-glm53-lan}}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: copy-glm53-nimbus4
+  namespace: vllm
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      restartPolicy: OnFailure
+      nodeSelector: {kubernetes.io/hostname: nimbus4}
+      tolerations:
+      - {key: dedicated, operator: Equal, value: gb10, effect: NoSchedule}
+      hostNetwork: true
+      containers:
+      - name: pull
+        image: python:3.12-bookworm
+        command: ["bash", "/scripts/pull.sh"]
+        env:
+        - {name: SRC, value: 128.32.85.230}   # nimbus3
+        resources:
+          requests: {cpu: "1", memory: 512Mi}
+          limits: {memory: 4Gi}
+        volumeMounts:
+        - {name: hf, mountPath: /hf}
+        - {name: scripts, mountPath: /scripts}
+      volumes:
+      - {name: hf, hostPath: {path: /home/cboettig/.cache/huggingface, type: Directory}}
+      - {name: scripts, configMap: {name: copy-glm53-lan}}

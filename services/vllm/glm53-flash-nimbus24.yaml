@@ -1,7 +1,9 @@
 # GLM-5.3-Flash (Z.ai, 320B-A18B, hybrid linear + DSA attention) as nvidia/GLM-5.3-Flash-FP4-Local
-# (165.3 GiB), TP2 across nimbus (rank 0, API) + nimbus3 (rank 1, headless).
+# (165.3 GiB), TP2 across nimbus2 (rank 0, API) + nimbus4 (rank 1, headless): the DeepSeek
+# pair, moved there 2026-12-07 (DeepSeek-V4-Flash at 0). Measured below on nimbus + nimbus3,
+# the same fabric addresses and interface names (192.168.200.12 = rank 0, .13 = rank 1).
 #
-# Endpoint: https://vllm-nimbus.carlboettiger.info   (model id `glm-5.3-flash`)
+# Endpoint: https://vllm-nimbus2.carlboettiger.info   (model id `glm-5.3-flash`)
 #
 # Chosen 2026-11-20 (GLM contender 1): NVIDIA's own 2x Spark recipe
 # (NVIDIA/local-ai-inference-recipes models/z-ai/glm-5.3-flash/dgx-spark-2gpu/.../fp4-local,
@@ -26,8 +28,11 @@
 # completion 0.981, 378 s median per question, 6 tool calls, 34.6 tok/s, 11.7K output tokens.
 # The template takes reasoning_effort low or high per request; anything else means max.
 # Load (2026-11-26, after the pre-load step): min free 7.0 GiB nimbus, 8.5 GiB nimbus3.
+# Load on nimbus2+4 (2026-12-07, after drop-caches, watched): min free 6.1 GiB nimbus2, 7.8 GiB
+# nimbus4, settling at 7.7 / 9.4; direct reclaim peaked at 262 pages/min, swap 3. KV 808K tokens,
+# engine init 240 s. Short-prompt decode 38.0 tok/s (reasoning_effort low).
 #
-# Only the head carries `vllm-endpoint: nimbus`; every other nimbus model must be at 0.
+# Only the head carries `vllm-endpoint: nimbus2`; every other nimbus2 model (DeepSeek) must be at 0.
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -35,9 +40,9 @@ metadata:
   name: glm53-flash-worker
   namespace: vllm
   labels:
-    k8s-app: vllm-nimbus-glm53
+    k8s-app: vllm-nimbus2-glm53
 spec:
-  replicas: 0
+  replicas: 1
   strategy:
     type: Recreate
   selector:
@@ -50,15 +55,15 @@ spec:
     spec:
       priorityClassName: llm-serving
       nodeSelector:
-        kubernetes.io/hostname: nimbus3
+        kubernetes.io/hostname: nimbus4
       tolerations:
       - {key: dedicated, operator: Equal, value: gb10, effect: NoSchedule}
       runtimeClassName: nvidia
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
       hostAliases:
-      - {ip: 192.168.200.12, hostnames: ["nimbus"]}
-      - {ip: 192.168.200.13, hostnames: ["nimbus3"]}
+      - {ip: 192.168.200.12, hostnames: ["nimbus2"]}
+      - {ip: 192.168.200.13, hostnames: ["nimbus4"]}
       containers:
       - name: vllm
         image: docker.io/eugr/spark-vllm-b12x@sha256:03a956544e9f9b4b7ba91690469fbe7848bdbef29a7d2e0f5788368467bb3595
@@ -164,9 +169,9 @@ metadata:
   name: glm53-flash-head
   namespace: vllm
   labels:
-    k8s-app: vllm-nimbus-glm53
+    k8s-app: vllm-nimbus2-glm53
 spec:
-  replicas: 0
+  replicas: 1
   strategy:
     type: Recreate
   selector:
@@ -176,22 +181,22 @@ spec:
     metadata:
       labels:
         app: glm53-flash-head
-        vllm-endpoint: nimbus
+        vllm-endpoint: nimbus2
         # This image puts /metrics behind the API key; Prometheus's vllm-auth job scrapes
         # pods with this label using the key (platform/monitoring/prometheus-values.yaml).
         metrics-auth: bearer
     spec:
       priorityClassName: llm-serving
       nodeSelector:
-        kubernetes.io/hostname: nimbus
+        kubernetes.io/hostname: nimbus2
       tolerations:
       - {key: dedicated, operator: Equal, value: gb10, effect: NoSchedule}
       runtimeClassName: nvidia
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
       hostAliases:
-      - {ip: 192.168.200.12, hostnames: ["nimbus"]}
-      - {ip: 192.168.200.13, hostnames: ["nimbus3"]}
+      - {ip: 192.168.200.12, hostnames: ["nimbus2"]}
+      - {ip: 192.168.200.13, hostnames: ["nimbus4"]}
       containers:
       - name: vllm
         image: docker.io/eugr/spark-vllm-b12x@sha256:03a956544e9f9b4b7ba91690469fbe7848bdbef29a7d2e0f5788368467bb3595
