@@ -124,8 +124,11 @@ spec:
           set -euo pipefail
           # The venv's python links the image's python3; the runtime needs nothing else.
           command -v python3 >/dev/null || { apt-get update -q && apt-get install -y -q --no-install-recommends python3; }
-          exec /basalt/src/bf55f01d0fca/bin/basalt serve --config /etc/basalt/basalt_config.json \
-            --api-key "$VLLM_API_KEY"
+          # basalt-output-cap.yaml: what `basalt serve` runs, with a 32K default output cap.
+          SRC=/basalt/src/bf55f01d0fca
+          cd "$SRC"
+          exec .venv/bin/python /etc/basalt-cap/output_cap.py --engine-bin "$SRC/bin/basalt" \
+            --config /etc/basalt/basalt_config.json --api-key "$VLLM_API_KEY"
         resources:
           requests:
             cpu: 4
@@ -138,6 +141,7 @@ spec:
         volumeMounts:
         - {name: basalt, mountPath: /basalt}
         - {name: config, mountPath: /etc/basalt}
+        - {name: output-cap, mountPath: /etc/basalt-cap}
         - {name: dshm, mountPath: /dev/shm}
         readinessProbe:
           # /health needs no key and reports load.percent. (/v1/* and /metrics need it.)
@@ -150,4 +154,5 @@ spec:
       volumes:
       - {name: basalt, hostPath: {path: /home/cboettig/.cache/basalt, type: Directory}}
       - {name: config, configMap: {name: basalt-qwen4-config}}
+      - {name: output-cap, configMap: {name: basalt-output-cap}}
       - {name: dshm, emptyDir: {medium: Memory, sizeLimit: 8Gi}}
