@@ -1,0 +1,70 @@
+# Build Basalt with Qwen4 on nimbus3 and fetch its Qwen4-35B-A3B pack, for
+# basalt-qwen4-nimbus3.yaml. Same as build-basalt-qwen4-nimbus.yaml (its header explains the
+# engine, the pack and the hostPath layout), except:
+#
+# - The tree is src/bf55f01d0fca-qwen4, so it sits beside nimbus3's inkling2-only build
+#   (src/bf55f01d0fca, build-basalt-qwen4-nimbus3.yaml) and either model can be started.
+# - No GPU and a 256Mi request, as for the Inkling build, so it runs beside the live model and
+#   only the swap interrupts the endpoint.
+#
+#   kubectl apply -f build-basalt-qwen4-nimbus3.yaml
+#   kubectl -n vllm logs -f job/build-basalt-qwen4-nimbus3
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: build-basalt-qwen4-nimbus3
+  namespace: vllm
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      nodeSelector:
+        kubernetes.io/hostname: nimbus3
+      tolerations:
+      - {key: dedicated, operator: Equal, value: gb10, effect: NoSchedule}
+      containers:
+      - name: build
+        image: nvidia/cuda:13.4.3-devel-ubuntu24.04@sha256:5626a7d0ecafe3e7c115a452f6b05f20f214f8509346196a7835b205dc5b7fd9
+        env:
+        - {name: SHA, value: bf55f01d0fcaa512f683524e24eaae744f4209d8}   # tag v0.7.0
+        - {name: PACK_REPO, value: jesdga/Qwen4-35B-A3B-Basalt}
+        - {name: PACK_REV, value: 6c7102b35b5ab96076652f771ad25fb6df8d5062}
+        - {name: PACK_DIR, value: /basalt/packs/jesdga-qwen4-6c7102b}
+        - {name: PACK_SHA256, value: bf3508be2b110236fe6142182821ef774a7dce3fa18f0c5dc94cd7c49d2531fb}
+        - {name: CUDACXX, value: /usr/local/cuda/bin/nvcc}
+        command: ["bash", "-c"]
+        args:
+        - |
+          set -euxo pipefail
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends git cmake g++ python3 python3-venv python3-dev ca-certificates
+          SRC=/basalt/src/${SHA:0:12}-qwen4
+          if [ ! -x "$SRC/bin/basalt" ]; then
+            rm -rf "$SRC"
+            git clone https://github.com/jesdga95/basalt "$SRC"
+            cd "$SRC"
+            git checkout "$SHA"
+            cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=121 -DBASALT_MODELS=qwen4exp
+            # -j8, not -j20: nvcc is memory-hungry and a live model shares this box.
+            cmake --build build -j8
+          fi
+          cd "$SRC"
+          ls -l bin/
+          [ -x .venv/bin/python ] || { python3 -m venv .venv && .venv/bin/pip install -q -r requirements.txt; }
+          mkdir -p "$PACK_DIR" /basalt/home
+          F="$PACK_DIR/Qwen4-35B-A3B-NVFP4.basalt"
+          if [ ! -s "$F" ]; then
+            [ -x /basalt/hf-venv/bin/hf ] || { python3 -m venv /basalt/hf-venv && /basalt/hf-venv/bin/pip install -q huggingface_hub; }
+            /basalt/hf-venv/bin/hf download "$PACK_REPO" Qwen4-35B-A3B-NVFP4.basalt README.md \
+              --revision "$PACK_REV" --local-dir "$PACK_DIR"
+          fi
+          echo "$PACK_SHA256  $F" | sha256sum -c
+          ls -l "$PACK_DIR"
+        resources:
+          requests: {cpu: 500m, memory: 256Mi}
+          limits: {memory: 32Gi}
+        volumeMounts:
+        - {name: basalt, mountPath: /basalt}
+      volumes:
+      - {name: basalt, hostPath: {path: /home/cboettig/.cache/basalt, type: DirectoryOrCreate}}
