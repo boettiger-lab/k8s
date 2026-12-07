@@ -88,6 +88,10 @@ data:
         "display_name": "Qwen3.8-27B NVFP4 · DFlash2 k=7 · vLLM 0.32",
         "description": "Dense, DFlash2 speculative decoding (k=7)"
       },
+      "qwen3.8@nimbus": {
+        "display_name": "Qwen3.8-Flash-Next NVFP4 · MTP · Basalt",
+        "description": "MoE + n-gram table read from the pack as needed; Basalt engine since 2026-12-07 (vLLM before, as qwen@nimbus)"
+      },
       "qwen@nimbus": {
         "display_name": "Qwen3.8-Flash-Next NVFP4 · MTP k=2 · PLE-mmap image",
         "description": "MoE, PLE table mmapped from NVMe, MTP speculative decoding"

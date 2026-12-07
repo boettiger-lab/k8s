@@ -448,8 +448,11 @@ serverFiles:
             expr: basalt_requests_waiting
           - record: vllm:prompt_tokens_total
             expr: basalt_prompt_tokens_total
+          # basalt_generation_tokens_total and basalt_decode_seconds_total move only when a
+          # request finishes, so a long generation showed as running with no decode rate.
+          # The engine_decode pair counts the same emitted tokens and seconds as they happen.
           - record: vllm:generation_tokens_total
-            expr: basalt_generation_tokens_total
+            expr: basalt_engine_decode_tokens_total
           # One series per finished_reason, like vLLM's.
           - record: vllm:request_success_total
             expr: basalt_requests_finished_total
@@ -462,9 +465,9 @@ serverFiles:
           - record: vllm:spec_decode_num_accepted_tokens_total
             expr: basalt_draft_tokens_accepted_total
           # The dashboard's decode rate is generated tokens / summed inter-token time;
-          # Basalt's total time spent generating is that same denominator.
+          # Basalt's engine time spent decoding is that same denominator, kept live.
           - record: vllm:inter_token_latency_seconds_sum
-            expr: basalt_decode_seconds_total
+            expr: basalt_engine_decode_busy_seconds_total
           - record: vllm:time_to_first_token_seconds_bucket
             expr: basalt_time_to_first_token_seconds_bucket
           - record: vllm:time_to_first_token_seconds_sum
