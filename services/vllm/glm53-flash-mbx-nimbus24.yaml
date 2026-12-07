@@ -1,0 +1,310 @@
+# GLM-5.3-Flash on nimbus2+4, myllmbox v3 variant (cluster-ops#139, lead 1): the same checkpoint
+# (nvidia/GLM-5.3-Flash-FP4-Local, from the HF cache glm53-flash-nimbus24.yaml uses) on
+# myllmbox/glm53-flash-cluster-vllm:v3, following github.com/myllmbox/glm53-flash-cluster-recipe
+# (recipe.yaml as of 2026-10-29). That image is vLLM v0.32.0 plus their loader (`load-format mbx`),
+# NVFP4 experts on Marlin with compressed scales, MXFP8 dense layers on b12x, MTP with a draft
+# depth of 1-9 chosen live per request (MBX_DEPTH_*), and b12x's one-shot RoCE all-reduce.
+# Their claim (2x DGX Spark, c=1): 41.1 tok/s code, 34.4 long prose, 44.9 thinking-on; decode
+# 41.6 after a 128K prompt; prefill ~1,840 tok/s. Ours on the b12x recipe: 32.8 / 28.1, ~2,350.
+#
+# Kept from the recipe: every env and vLLM flag in recipe.yaml, except the served name (ours,
+# glm-5.3-flash) and the added 32K default output cap. max-num-seqs 16 and its capture list stay,
+# so the measured config is theirs. Not reproduced: the docker cpuset (cores 5-9,15-19) and
+# tune-host.sh's vm.compaction_proactiveness=0 (host tuning; ~10% by their note).
+# Ours: the fabric and RDMA settings, the node pins, the API key and the hostPath caches
+# (/home/cboettig/.cache/huggingface/glm53-mbx-cache, per node).
+#
+# VERDICT 2026-12-07: NOT USABLE AS IS. The settings below (reduced to fit our nodes) load cleanly
+# (min free 7.0 / 6.6 GiB) and bench 87.7 tok/s, but the output is corrupt: reasoning reads
+# "Thelock userlock wantslock ..." and degenerates into "lock". Not isolated (dynamic depth / draft
+# head, our reductions, or our fabric settings); details in cluster-ops#139.
+#
+# One GLM serves the pair at a time: glm53-flash-nimbus24.yaml (the b12x recipe) at 0 while
+# this runs. Start order as there: worker first, then head.
+#   kubectl -n vllm scale deploy/glm53-flash-head deploy/glm53-flash-worker --replicas=0
+#   kubectl -n vllm scale deploy/glm53-mbx-worker --replicas=1   # wait for Running
+#   kubectl -n vllm scale deploy/glm53-mbx-head   --replicas=1
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: glm53-mbx-launch
+  namespace: vllm
+data:
+  launch.sh: |
+    set -euo pipefail
+    case "$(hostname)" in
+      nimbus2) NODE_RANK=0; export VLLM_HOST_IP=192.168.200.12 ;;
+      nimbus4) NODE_RANK=1; export VLLM_HOST_IP=192.168.200.13 ;;
+      *) echo "unexpected node $(hostname)"; exit 1 ;;
+    esac
+    R=/hf/hub/models--nvidia--GLM-5.3-Flash-FP4-Local
+    SNAP="$R/snapshots/$(cat $R/refs/main)"
+    # FlashInfer's autotune cache is written by one rank only; a box holding a cache its peer lacks
+    # deadlocks the warm-up (RoCE collective timeout, 2026-12-07), so clear it on both, as run.sh does.
+    rm -rf /cache/vllm-cache/flashinfer_autotune_cache
+    mkdir -p /cache/tilelang /cache/flashinfer-workspace /cache/vllm-cache /cache/triton /cache/b12x-roce
+    # Array, not backslash continuations (a lost `\` once dropped --headless).
+    ARGS=(
+      --served-model-name glm-5.3-flash
+      --host 0.0.0.0 --port 8000
+      --nnodes 2 --node-rank "${NODE_RANK}" --master-addr 192.168.200.12 --master-port 25001
+      --tensor-parallel-size 2 --pipeline-parallel-size 1
+      --distributed-executor-backend mp
+      --enable-prompt-tokens-details
+      # recipe.yaml has 0.88. With an absolute KV pool it is only vLLM's startup check that CUDA's
+      # free memory covers util x 121.6 GiB, and on our nodes CUDA reports 103.7 GiB free after a
+      # cache drop (0.88 = 107.0 GiB failed, 2026-12-07).
+      --gpu-memory-utilization 0.82
+      # recipe.yaml has 12G (9G its fallback when a boot runs short). 12G aborted here (2026-12-07):
+      # 84.66 GiB of weights + 11.18 GiB KV left nimbus2 at 7.4 GiB free, swapping; 9G reached 5.5 GiB
+      # free in warm-up; 8G swapped during FlashInfer autotuning (min free 5.3 GiB). 6G = ~640K tokens.
+      --kv-cache-memory 6000000000
+      --max-model-len 400000
+      # recipe.yaml: 16 seats and captures up to 96. One seat here (single-stream service, and memory);
+      # the capture list keeps every width up to 16, so one request (depth <= 9, width <= 10) is unchanged.
+      --max-num-seqs 1
+      --prefix-match-unit 64
+      --mamba-ssm-cache-dtype bfloat16
+      --max-num-batched-tokens 8192
+      --long-prefill-token-threshold 1024
+      --limit-mm-per-prompt '{"image":0,"video":0}'   # recipe: 8 images; text-only here (memory)
+      --kernel-config '{"linear_backend_per_quant":{"mxfp8":"b12x"}}'
+      --moe-backend marlin
+      --load-format mbx
+      --compilation-config '{"cudagraph_mode":"FULL_AND_PIECEWISE","cudagraph_capture_sizes":[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16]}'
+      --enable-prefix-caching
+      --speculative-config '{"method":"mtp","num_speculative_tokens":9,"rejection_sample_method":"block","draft_sample_method":"probabilistic"}'
+      --reasoning-parser glm45 --tool-call-parser glm47 --enable-auto-tool-choice
+      --override-generation-config '{"max_new_tokens": 32768}'
+    )
+    [ "${NODE_RANK}" != 0 ] && ARGS+=(--headless)
+    exec vllm serve "$SNAP" "${ARGS[@]}"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: glm53-mbx-worker
+  namespace: vllm
+  labels:
+    k8s-app: vllm-nimbus2-glm53-mbx
+spec:
+  replicas: 0
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: glm53-mbx-worker
+  template:
+    metadata:
+      labels:
+        app: glm53-mbx-worker
+    spec:
+      priorityClassName: llm-serving
+      nodeSelector:
+        kubernetes.io/hostname: nimbus4
+      tolerations:
+      - {key: dedicated, operator: Equal, value: gb10, effect: NoSchedule}
+      runtimeClassName: nvidia
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      hostAliases:
+      - {ip: 192.168.200.12, hostnames: ["nimbus2"]}
+      - {ip: 192.168.200.13, hostnames: ["nimbus4"]}
+      containers:
+      - name: vllm
+        image: docker.io/myllmbox/glm53-flash-cluster-vllm@sha256:313396bd016711f70f2c5daed754a2ef4bae3b61d3199a145e0217404a8c54e2   # v3
+        imagePullPolicy: IfNotPresent
+        command: ["/bin/bash", "/launch/launch.sh"]
+        env:
+        - name: VLLM_API_KEY
+          valueFrom: {secretKeyRef: {name: vllm-api-key, key: api-key}}
+        - {name: HF_HOME, value: /hf}
+        - {name: HF_HUB_OFFLINE, value: "1"}
+        - {name: TRANSFORMERS_OFFLINE, value: "1"}
+        - {name: VLLM_ENGINE_READY_TIMEOUT_S, value: "3600"}
+        # recipe.yaml env
+        - {name: PYTHONUNBUFFERED, value: "1"}
+        - {name: TORCH_NCCL_ASYNC_ERROR_HANDLING, value: "1"}
+        - {name: TORCH_NCCL_HEARTBEAT_TIMEOUT_SEC, value: "600"}
+        - {name: TORCH_CUDA_ARCH_LIST, value: "12.1a"}
+        - {name: FLASHINFER_CUDA_ARCH_LIST, value: "12.1a"}
+        - {name: TILELANG_CACHE_DIR, value: /cache/tilelang}
+        - {name: FLASHINFER_WORKSPACE_BASE, value: /cache/flashinfer-workspace}
+        - {name: VLLM_CACHE_ROOT, value: /cache/vllm-cache}
+        - {name: TRITON_CACHE_DIR, value: /cache/triton}
+        - {name: PYTORCH_CUDA_ALLOC_CONF, value: "expandable_segments:True"}
+        - {name: MBX_LOADER_EMPTY_CACHE, value: "1"}
+        - {name: VLLM_MARLIN_USE_ATOMIC_ADD, value: "1"}
+        - {name: VLLM_ENABLE_ROCE_ALLREDUCE, value: "1"}
+        - {name: B12X_ROCE_CACHE_DIR, value: /cache/b12x-roce}
+        - {name: MBX_SKINNY_GEMM, value: "1"}
+        - {name: MBX_ROUTER_SKINNY, value: "1"}
+        - {name: MBX_KDA_GROUPS, value: "2"}
+        - {name: MBX_VISION_AS_SHIPPED, value: "1"}
+        - {name: MBX_MXFP8_A16, value: "0"}
+        - {name: MBX_DRAFT_HEAD2, value: /opt/mbx/draft/GLM-5.3-Flash-FP4-Local.basis.pt}
+        - {name: MBX_DRAFT_HEAD2_SCORER, value: bf16}
+        - {name: MBX_DEPTH_AGREE_INIT, value: "1"}
+        - {name: MBX_DEPTH_MODE, value: dynamic}
+        - {name: MBX_DEPTH_MIN, value: "1"}
+        - {name: MBX_DEPTH_WINDOW, value: "48"}
+        - {name: MBX_DEPTH_PROMOTE, value: "60,45"}
+        - {name: MBX_DEPTH_DEMOTE, value: "25,15"}
+        - {name: MBX_DEPTH_CEIL, value: "[2 -> 7, 4 -> 6, 8 -> 5]"}
+        - {name: MBX_MARLIN_CSF, value: "1"}
+        - {name: MBX_LOADER_PREPARE, value: "0"}
+        - {name: VLLM_DISABLED_KERNELS, value: "FlashInferCutlassMxfp8LinearKernel,FlashInferCutedslMxfp8LinearKernel,FlashInferTrtllmMxfp8LinearKernel,DeepGemmMxfp8BmmLinearKernel,HummingMxfp8LinearKernel,FlashInferCutlassNvFp4LinearKernel,FlashInferCuteDslNvFp4LinearKernel,FlashInferB12xNvFp4LinearKernel,FlashInferTrtllmNvFp4LinearKernel,FlashInferCudnnNvFp4LinearKernel,CutlassNvFp4LinearKernel,FbgemmNvFp4LinearKernel,B12xNvFp4LinearKernel,TorchNvFp4LinearKernel,HummingNvFp4LinearKernel,EmulationNvFp4LinearKernel"}
+        # RoCE v2 over the fabric, both ConnectX-7 halves (recipe.yaml + our interfaces)
+        - {name: NCCL_IB_DISABLE, value: "0"}
+        - {name: NCCL_IB_HCA, value: "rocep1s0f1,roceP2p1s0f1"}
+        - {name: NCCL_IB_GID_INDEX, value: "3"}
+        - {name: NCCL_IB_ROCE_VERSION_NUM, value: "2"}
+        - {name: NCCL_IB_ADDR_FAMILY, value: "AF_INET"}
+        - {name: NCCL_CROSS_NIC, value: "1"}
+        - {name: NCCL_IB_MERGE_NICS, value: "1"}
+        - {name: NCCL_IB_QPS_PER_CONNECTION, value: "1"}
+        - {name: NCCL_IB_SPLIT_DATA_ON_QPS, value: "0"}
+        - {name: NCCL_IGNORE_CPU_AFFINITY, value: "1"}
+        - {name: NCCL_CUMEM_ENABLE, value: "0"}
+        - {name: NCCL_NVLS_ENABLE, value: "0"}
+        - {name: NCCL_MAX_NCHANNELS, value: "4"}
+        - {name: NCCL_SOCKET_IFNAME, value: enp1s0f1np1}
+        - {name: GLOO_SOCKET_IFNAME, value: enp1s0f1np1}
+        - {name: TP_SOCKET_IFNAME, value: enp1s0f1np1}
+        resources:
+          requests: {cpu: 8, memory: 108Gi, nvidia.com/gpu: 8}
+          limits: {cpu: 16, memory: 108Gi, nvidia.com/gpu: 8}
+        securityContext:
+          capabilities: {add: ["IPC_LOCK", "SYS_PTRACE"]}
+        volumeMounts:
+        - {name: hf, mountPath: /hf}
+        - {name: cache, mountPath: /cache}
+        - {name: launch, mountPath: /launch}
+        - {name: dshm, mountPath: /dev/shm}
+        - {name: infiniband, mountPath: /dev/infiniband}
+      volumes:
+      - {name: hf, hostPath: {path: /home/cboettig/.cache/huggingface, type: Directory}}
+      - {name: cache, hostPath: {path: /home/cboettig/.cache/huggingface/glm53-mbx-cache, type: DirectoryOrCreate}}
+      - {name: launch, configMap: {name: glm53-mbx-launch}}
+      - {name: dshm, emptyDir: {medium: Memory, sizeLimit: 32Gi}}
+      - {name: infiniband, hostPath: {path: /dev/infiniband}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: glm53-mbx-head
+  namespace: vllm
+  labels:
+    k8s-app: vllm-nimbus2-glm53-mbx
+spec:
+  replicas: 0
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: glm53-mbx-head
+  template:
+    metadata:
+      labels:
+        app: glm53-mbx-head
+        vllm-endpoint: nimbus2
+        metrics-auth: bearer
+    spec:
+      priorityClassName: llm-serving
+      nodeSelector:
+        kubernetes.io/hostname: nimbus2
+      tolerations:
+      - {key: dedicated, operator: Equal, value: gb10, effect: NoSchedule}
+      runtimeClassName: nvidia
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      hostAliases:
+      - {ip: 192.168.200.12, hostnames: ["nimbus2"]}
+      - {ip: 192.168.200.13, hostnames: ["nimbus4"]}
+      containers:
+      - name: vllm
+        image: docker.io/myllmbox/glm53-flash-cluster-vllm@sha256:313396bd016711f70f2c5daed754a2ef4bae3b61d3199a145e0217404a8c54e2   # v3
+        imagePullPolicy: IfNotPresent
+        command: ["/bin/bash", "/launch/launch.sh"]
+        ports:
+        - containerPort: 8000
+          name: http
+        env:
+        - name: VLLM_API_KEY
+          valueFrom: {secretKeyRef: {name: vllm-api-key, key: api-key}}
+        - {name: HF_HOME, value: /hf}
+        - {name: HF_HUB_OFFLINE, value: "1"}
+        - {name: TRANSFORMERS_OFFLINE, value: "1"}
+        - {name: VLLM_ENGINE_READY_TIMEOUT_S, value: "3600"}
+        # recipe.yaml env
+        - {name: PYTHONUNBUFFERED, value: "1"}
+        - {name: TORCH_NCCL_ASYNC_ERROR_HANDLING, value: "1"}
+        - {name: TORCH_NCCL_HEARTBEAT_TIMEOUT_SEC, value: "600"}
+        - {name: TORCH_CUDA_ARCH_LIST, value: "12.1a"}
+        - {name: FLASHINFER_CUDA_ARCH_LIST, value: "12.1a"}
+        - {name: TILELANG_CACHE_DIR, value: /cache/tilelang}
+        - {name: FLASHINFER_WORKSPACE_BASE, value: /cache/flashinfer-workspace}
+        - {name: VLLM_CACHE_ROOT, value: /cache/vllm-cache}
+        - {name: TRITON_CACHE_DIR, value: /cache/triton}
+        - {name: PYTORCH_CUDA_ALLOC_CONF, value: "expandable_segments:True"}
+        - {name: MBX_LOADER_EMPTY_CACHE, value: "1"}
+        - {name: VLLM_MARLIN_USE_ATOMIC_ADD, value: "1"}
+        - {name: VLLM_ENABLE_ROCE_ALLREDUCE, value: "1"}
+        - {name: B12X_ROCE_CACHE_DIR, value: /cache/b12x-roce}
+        - {name: MBX_SKINNY_GEMM, value: "1"}
+        - {name: MBX_ROUTER_SKINNY, value: "1"}
+        - {name: MBX_KDA_GROUPS, value: "2"}
+        - {name: MBX_VISION_AS_SHIPPED, value: "1"}
+        - {name: MBX_MXFP8_A16, value: "0"}
+        - {name: MBX_DRAFT_HEAD2, value: /opt/mbx/draft/GLM-5.3-Flash-FP4-Local.basis.pt}
+        - {name: MBX_DRAFT_HEAD2_SCORER, value: bf16}
+        - {name: MBX_DEPTH_AGREE_INIT, value: "1"}
+        - {name: MBX_DEPTH_MODE, value: dynamic}
+        - {name: MBX_DEPTH_MIN, value: "1"}
+        - {name: MBX_DEPTH_WINDOW, value: "48"}
+        - {name: MBX_DEPTH_PROMOTE, value: "60,45"}
+        - {name: MBX_DEPTH_DEMOTE, value: "25,15"}
+        - {name: MBX_DEPTH_CEIL, value: "[2 -> 7, 4 -> 6, 8 -> 5]"}
+        - {name: MBX_MARLIN_CSF, value: "1"}
+        - {name: MBX_LOADER_PREPARE, value: "0"}
+        - {name: VLLM_DISABLED_KERNELS, value: "FlashInferCutlassMxfp8LinearKernel,FlashInferCutedslMxfp8LinearKernel,FlashInferTrtllmMxfp8LinearKernel,DeepGemmMxfp8BmmLinearKernel,HummingMxfp8LinearKernel,FlashInferCutlassNvFp4LinearKernel,FlashInferCuteDslNvFp4LinearKernel,FlashInferB12xNvFp4LinearKernel,FlashInferTrtllmNvFp4LinearKernel,FlashInferCudnnNvFp4LinearKernel,CutlassNvFp4LinearKernel,FbgemmNvFp4LinearKernel,B12xNvFp4LinearKernel,TorchNvFp4LinearKernel,HummingNvFp4LinearKernel,EmulationNvFp4LinearKernel"}
+        # RoCE v2 over the fabric, both ConnectX-7 halves (recipe.yaml + our interfaces)
+        - {name: NCCL_IB_DISABLE, value: "0"}
+        - {name: NCCL_IB_HCA, value: "rocep1s0f1,roceP2p1s0f1"}
+        - {name: NCCL_IB_GID_INDEX, value: "3"}
+        - {name: NCCL_IB_ROCE_VERSION_NUM, value: "2"}
+        - {name: NCCL_IB_ADDR_FAMILY, value: "AF_INET"}
+        - {name: NCCL_CROSS_NIC, value: "1"}
+        - {name: NCCL_IB_MERGE_NICS, value: "1"}
+        - {name: NCCL_IB_QPS_PER_CONNECTION, value: "1"}
+        - {name: NCCL_IB_SPLIT_DATA_ON_QPS, value: "0"}
+        - {name: NCCL_IGNORE_CPU_AFFINITY, value: "1"}
+        - {name: NCCL_CUMEM_ENABLE, value: "0"}
+        - {name: NCCL_NVLS_ENABLE, value: "0"}
+        - {name: NCCL_MAX_NCHANNELS, value: "4"}
+        - {name: NCCL_SOCKET_IFNAME, value: enp1s0f1np1}
+        - {name: GLOO_SOCKET_IFNAME, value: enp1s0f1np1}
+        - {name: TP_SOCKET_IFNAME, value: enp1s0f1np1}
+        resources:
+          requests: {cpu: 8, memory: 108Gi, nvidia.com/gpu: 8}
+          limits: {cpu: 16, memory: 108Gi, nvidia.com/gpu: 8}
+        securityContext:
+          capabilities: {add: ["IPC_LOCK", "SYS_PTRACE"]}
+        readinessProbe:
+          httpGet: {path: /health, port: 8000}
+          initialDelaySeconds: 120
+          periodSeconds: 15
+          failureThreshold: 400
+        volumeMounts:
+        - {name: hf, mountPath: /hf}
+        - {name: cache, mountPath: /cache}
+        - {name: launch, mountPath: /launch}
+        - {name: dshm, mountPath: /dev/shm}
+        - {name: infiniband, mountPath: /dev/infiniband}
+      volumes:
+      - {name: hf, hostPath: {path: /home/cboettig/.cache/huggingface, type: Directory}}
+      - {name: cache, hostPath: {path: /home/cboettig/.cache/huggingface/glm53-mbx-cache, type: DirectoryOrCreate}}
+      - {name: launch, configMap: {name: glm53-mbx-launch}}
+      - {name: dshm, emptyDir: {medium: Memory, sizeLimit: 32Gi}}
+      - {name: infiniband, hostPath: {path: /dev/infiniband}}
