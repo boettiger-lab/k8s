@@ -1,7 +1,7 @@
 # Inkling-2-Mini on the Basalt engine, on nimbus3 -- an engine comparison against vLLM
 # (inkling2-mini-nimbus3.yaml), cluster-ops#125. Same endpoint (`vllm-endpoint: nimbus3`,
 # model id `inkling-2-mini`, vllm-api-key), so exactly one of the two may be at 1. What Basalt
-# is, and the hostPath build: basalt-qwen4-nimbus.yaml and build-basalt-inkling2-nimbus3.yaml.
+# is, and the hostPath build: basalt-qwen4-nimbus3.yaml and build-basalt-inkling2-nimbus3.yaml.
 #
 # Settings match the vLLM Deployment: fp8 KV, 262K context, one request at a time, reasoning
 # effort `medium` as the server default, DSpark drafting (Basalt's default window of 8; vLLM k=7).
@@ -71,7 +71,7 @@ metadata:
   labels:
     k8s-app: basalt-nimbus3-inkling2
 spec:
-  replicas: 1
+  replicas: 0   # nimbus3 serves basalt-qwen4 (2026-12-07); one nimbus3 model at a time
   strategy:
     type: Recreate
   selector:
