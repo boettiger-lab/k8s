@@ -1,0 +1,56 @@
+# Fetch Basalt's published Qwen3.8-Flash-Next pack onto nimbus, to compare Basalt with the vLLM
+# Flash-Next recipe (qwen38-flashnext-nimbus.yaml, 26-30 tok/s) in cluster-ops#125. The v0.7.0
+# build on nimbus (build-basalt-qwen4-nimbus.yaml, BASALT_MODELS=qwen4exp) already runs
+# Flash-Next: Qwen4 is the same engine at other widths.
+#
+# - jesdga/Qwen3.8-Flash-Next-Basalt @ ba4f945, `Qwen3.8-FN-NVFP4-DQ6_K.basalt` (131.7 GB, the
+#   default pack): NVIDIA's NVFP4 experts, Q6_K dense projections. Larger than the box, like the
+#   vLLM checkpoint: Basalt reads the n-gram table's rows from the file as needed.
+# - No GPU and a 256Mi request, so it runs beside the live model.
+#
+#   kubectl apply -f fetch-basalt-flashnext-nimbus.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: fetch-basalt-flashnext-nimbus
+  namespace: vllm
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      nodeSelector:
+        kubernetes.io/hostname: nimbus
+      tolerations:
+      - {key: dedicated, operator: Equal, value: gb10, effect: NoSchedule}
+      containers:
+      - name: fetch
+        image: nvidia/cuda:13.4.3-devel-ubuntu24.04@sha256:5626a7d0ecafe3e7c115a452f6b05f20f214f8509346196a7835b205dc5b7fd9
+        env:
+        - {name: PACK_REPO, value: jesdga/Qwen3.8-Flash-Next-Basalt}
+        - {name: PACK_REV, value: ba4f945556ceab750076bdbea8b1b3a7b8bf34a8}
+        - {name: PACK_DIR, value: /basalt/packs/jesdga-flashnext-ba4f945}
+        - {name: PACK_FILE, value: Qwen3.8-FN-NVFP4-DQ6_K.basalt}
+        - {name: PACK_SHA256, value: 177f9b70c63ecd7efd17fc705ad85a8c8253d59e4f04dd10a001b556d15fad33}
+        command: ["bash", "-c"]
+        args:
+        - |
+          set -euxo pipefail
+          df -h /basalt
+          # hf-venv (made by the build Job) links the image's python3, which this image lacks.
+          apt-get update -q && apt-get install -y -q --no-install-recommends python3 python3-venv ca-certificates
+          [ -x /basalt/hf-venv/bin/hf ] || { python3 -m venv /basalt/hf-venv && /basalt/hf-venv/bin/pip install -q huggingface_hub; }
+          mkdir -p "$PACK_DIR"
+          F="$PACK_DIR/$PACK_FILE"
+          [ -s "$F" ] || /basalt/hf-venv/bin/hf download "$PACK_REPO" "$PACK_FILE" README.md \
+            --revision "$PACK_REV" --local-dir "$PACK_DIR"
+          echo "$PACK_SHA256  $F" | sha256sum -c
+          ls -l "$PACK_DIR"
+          df -h /basalt
+        resources:
+          requests: {cpu: 500m, memory: 256Mi}
+          limits: {memory: 8Gi}
+        volumeMounts:
+        - {name: basalt, mountPath: /basalt}
+      volumes:
+      - {name: basalt, hostPath: {path: /home/cboettig/.cache/basalt, type: Directory}}
