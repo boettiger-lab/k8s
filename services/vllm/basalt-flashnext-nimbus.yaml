@@ -1,0 +1,133 @@
+# Qwen3.8-Flash-Next on the Basalt engine, on nimbus -- an engine comparison against the vLLM
+# recipe (qwen38-flashnext-nimbus.yaml: 26-30 tok/s, glen 207 s/cell), cluster-ops#125. Same
+# endpoint (`vllm-endpoint: nimbus`, the vllm-api-key secret) as the other nimbus models, so
+# exactly one of them may be at 1. Model id `qwen3.8`, as the vLLM recipe served it.
+#
+# Engine: the v0.7.0 build from build-basalt-qwen4-nimbus.yaml (`qwen4exp` covers Flash-Next).
+# Pack: fetch-basalt-flashnext-nimbus.yaml, jesdga/Qwen3.8-Flash-Next-Basalt @ ba4f945,
+#   Qwen3.8-FN-NVFP4-DQ6_K.basalt (131,681,979,197 B, sha256 177f9b70...5fad33): NVIDIA's NVFP4
+#   experts, Q6_K dense. Larger than the box (121.7 GiB): Basalt reads the n-gram table's rows
+#   from the file as needed, as the vLLM recipe mmaps it.
+#
+# Fit (2026-12-07, node safety protocol: Qwen4 at 0, caches dropped, MemFree 112.5 GiB, the
+# load watcher on nimbus): loads in 18 s, 67.8 GiB on the GPU + 0.6 GiB RAM, every expert
+# resident. No direct reclaim or swap at any point; free never below 9.7 GiB (low watermark
+# 4.4). MemAvailable after a prompt of N tokens, ram-reserve 10 GiB: 9.1 GiB at 120K, 7.4 at
+# 240K; with ram-reserve 6 GiB, 8.0 at 120K. Hence max-context 196608, which keeps it >= 8 GiB
+# (the protocol's bar; gpu-hang-watchdog itself acts only on low MemAvailable WITH reclaim
+# distress, and it does not target a basalt process). 262K ran fine under the watcher.
+#
+# Measured 2026-12-07 (bench-decode.py, single stream):
+#   decode mean 73.6 tok/s at 66K context (code 68.5, math 86.1, json 81.2, prose 68.9, agent
+#   63.4); 71.2 at 262K. After a 120K prompt 61.1 tok/s (TTFT 41.9 s, ~2.9K tok/s); after a
+#   240K prompt 53.2 (TTFT 117 s). vLLM recipe (qwen38-flashnext-nimbus.yaml, 2026-10-27):
+#   26-30 tok/s flat to 128K, glen numeric 46/48 at 207 s/cell; load ~11 min.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: basalt-flashnext-config
+  namespace: vllm
+data:
+  basalt_config.json: |
+    {
+      "version": 2,
+      "models": [
+        {
+          "alias": "qwen3.8",
+          "model": "/basalt/packs/jesdga-flashnext-ba4f945/Qwen3.8-FN-NVFP4-DQ6_K.basalt",
+          "gpu": "0",
+          "kv": "int8",
+          "max-context": 196608,
+          "max-running": 1
+        }
+      ],
+      "engine": {
+        "vram-reserve-mib": 6144,
+        "ram-reserve-mib": 10240
+      },
+      "server": {
+        "host": "0.0.0.0",
+        "port": 8000
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: basalt-flashnext
+  namespace: vllm
+  labels:
+    k8s-app: basalt-nimbus-flashnext
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      k8s-app: basalt-nimbus-flashnext
+  template:
+    metadata:
+      labels:
+        k8s-app: basalt-nimbus-flashnext
+        vllm-endpoint: nimbus
+        # /metrics is behind the API key (api-key covers it, not only /v1/*), so the
+        # vllm-auth job scrapes it with the key (prometheus-values.yaml). Basalt answers
+        # Prometheus's Accept header with text format, `basalt_*` names.
+        metrics-auth: bearer
+    spec:
+      priorityClassName: llm-serving   # evicts GB10 notebooks (priorityclass.yaml)
+      nodeSelector:
+        kubernetes.io/hostname: nimbus
+      tolerations:
+      - key: dedicated
+        operator: Equal
+        value: gb10
+        effect: NoSchedule
+      runtimeClassName: nvidia
+      containers:
+      - name: basalt
+        image: nvidia/cuda:13.4.3-devel-ubuntu24.04@sha256:5626a7d0ecafe3e7c115a452f6b05f20f214f8509346196a7835b205dc5b7fd9
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8000
+          name: http
+        env:
+        - name: VLLM_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: vllm-api-key
+              key: api-key
+        - {name: HOME, value: /basalt/home}
+        command: ["/bin/bash", "-c"]
+        args:
+        - |
+          set -euo pipefail
+          # The venv's python links the image's python3; the runtime needs nothing else.
+          command -v python3 >/dev/null || { apt-get update -q && apt-get install -y -q --no-install-recommends python3; }
+          exec /basalt/src/bf55f01d0fca/bin/basalt serve --config /etc/basalt/basalt_config.json \
+            --api-key "$VLLM_API_KEY"
+        resources:
+          requests:
+            cpu: 4
+            memory: 108Gi   # whole-node scheduler accounting, as for the vLLM models
+            nvidia.com/gpu: 8
+          limits:
+            cpu: 12
+            memory: 108Gi
+            nvidia.com/gpu: 8
+        volumeMounts:
+        - {name: basalt, mountPath: /basalt}
+        - {name: config, mountPath: /etc/basalt}
+        - {name: dshm, mountPath: /dev/shm}
+        readinessProbe:
+          # /health needs no key and reports load.percent. (/v1/* and /metrics need it.)
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 60
+          periodSeconds: 15
+          failureThreshold: 160
+      volumes:
+      - {name: basalt, hostPath: {path: /home/cboettig/.cache/basalt, type: Directory}}
+      - {name: config, configMap: {name: basalt-flashnext-config}}
+      - {name: dshm, emptyDir: {medium: Memory, sizeLimit: 8Gi}}

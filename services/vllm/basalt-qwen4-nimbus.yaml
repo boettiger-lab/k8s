@@ -79,7 +79,7 @@ metadata:
   labels:
     k8s-app: basalt-nimbus-qwen4
 spec:
-  replicas: 1
+  replicas: 0   # nimbus serves basalt-flashnext (2026-12-07); one nimbus model at a time
   strategy:
     type: Recreate
   selector:
