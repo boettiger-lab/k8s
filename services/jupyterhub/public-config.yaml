@@ -184,9 +184,18 @@ singleuser:
                               continue
                           entries = {}
                           for m in data:
-                              ctx = int(m.get("max_model_len") or 32768)
+                              # vLLM reports the context as max_model_len; the
+                              # basalt servers report it as meta.n_ctx.
+                              ctx = int(
+                                  m.get("max_model_len")
+                                  or (m.get("meta") or {}).get("n_ctx")
+                                  or 32768
+                              )
                               entries[m["id"]] = {
                                   "name": f"{m['id']} ({machine})",
+                                  # Every lab model is a thinking model; this
+                                  # gives the tools their effort picker.
+                                  "reasoning": True,
                                   "limit": {"context": ctx, "output": min(32768, ctx // 4)},
                               }
                           providers["lab-" + machine] = {
