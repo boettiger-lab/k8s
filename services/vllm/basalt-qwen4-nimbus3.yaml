@@ -13,7 +13,7 @@
 # built for sm_121 (qwen4exp, in src/bf55f01d0fca-qwen4 beside nimbus3's inkling2 build), and
 # the published pack jesdga/Qwen4-35B-A3B-Basalt @ 6c7102b. They live on nimbus3's hostPath, so the Deployment runs them from the same CUDA image the build used.
 #
-# Settings match the vLLM test where they can: 262K context, one request at a time, int8 KV
+# Settings match the vLLM test where they can: one request at a time, int8 KV
 # (nearest to vLLM's fp8), no vision. Drafting is the default: on one card that is the pack's
 # DFlash 2 block drafter (`"drafter": "mtp"` picks the MTP head); greedy output is the same
 # either way. relaxed-drafting stays off because it changes output. Reserves:
@@ -23,6 +23,12 @@
 #
 # Pack: /basalt/packs/jesdga-qwen4-6c7102b/Qwen4-35B-A3B-NVFP4.basalt, 34,384,266,479 B,
 #   sha256 bf3508be2b110236fe6142182821ef774a7dce3fa18f0c5dc94cd7c49d2531fb.
+#
+# Context 1,048,576 since 2026-12-07 (the model's native maximum; Basalt allows up to it). The
+# elastic KV ceiling is 11.9 GiB (3.0 at 262K). Recall test (3 facts at 10/50/90% depth in varied
+# log lines, greedy, reasoning_effort low): 892,302-token prompt, all 3 recalled; TTFT 254.7 s
+# (~3.5K tok/s); the 56-token answer decoded at ~88 tok/s. Under gb10-load-watcher: min free
+# 10.1 GiB, no direct reclaim or swap; MemAvailable 47 GiB after. 79K prompt: also 3/3.
 #
 # Measured 2026-12-06, v0.7.0 + published pack (DFlash 2), one GB10, same scripts as before:
 #   load 8.2 s: 19.1 GiB on the GPU + 0.5 GiB RAM, every expert resident. Elastic KV 0.1 -> 3.0 GiB.
@@ -58,7 +64,7 @@ data:
           "model": "/basalt/packs/jesdga-qwen4-6c7102b/Qwen4-35B-A3B-NVFP4.basalt",
           "gpu": "0",
           "kv": "int8",
-          "max-context": 262144,
+          "max-context": 1048576,
           "max-running": 1
         }
       ],
