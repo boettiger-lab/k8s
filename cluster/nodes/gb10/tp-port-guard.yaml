@@ -1,0 +1,130 @@
+# Limit the host-network ports of the TP2 model pairs to cluster sources.
+#
+# The TP2 recipes (head + worker on two GB10s) run with hostNetwork, so every
+# socket the vLLM process binds is a host socket. Two of them listen on all
+# interfaces: the OpenAI API (8000) and torch.distributed's TCPStore
+# (--master-port 25001). Nothing outside the cluster needs either: clients come
+# in through cirrus Traefik, and the pair's own traffic uses the fabric /24.
+#
+# This DaemonSet keeps an nftables table on each GB10 that accepts those ports
+# only from: loopback, the node InternalIPs (read from the API every 60 s, so
+# joins and removals follow), the pod CIDR, and the fabric /24. Anything else
+# is dropped. It only adds an input chain at priority filter-10 with policy
+# accept, so traffic to every other port is untouched, and a drop here is final
+# whatever k3s's own iptables chains say.
+#
+# Who reaches 8000 and how it arrives:
+#   - Traefik and Prometheus pods on other nodes: masqueraded to their node IP.
+#   - Pods on the same node: their pod IP (10.42.0.0/16).
+#   - The pair itself: 192.168.200.0/24.
+#
+# Stopping the pod (delete or rollout) removes the table. If the API is
+# unreachable, the last applied rules stay in place. Add a port to PORTS when a
+# new TP recipe binds another wildcard listener (check with `ss -ltn` on the
+# head node).
+#
+# Apply: kubectl apply -f cluster/nodes/gb10/tp-port-guard.yaml
+# Check: kubectl -n kube-system logs ds/gb10-tp-port-guard
+#        nft list table inet tp_port_guard   (on the node)
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: gb10-tp-port-guard
+  namespace: kube-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: gb10-tp-port-guard
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: gb10-tp-port-guard
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: gb10-tp-port-guard
+subjects:
+  - kind: ServiceAccount
+    name: gb10-tp-port-guard
+    namespace: kube-system
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: gb10-tp-port-guard
+  namespace: kube-system
+  labels:
+    app: gb10-tp-port-guard
+spec:
+  selector:
+    matchLabels:
+      app: gb10-tp-port-guard
+  template:
+    metadata:
+      labels:
+        app: gb10-tp-port-guard
+    spec:
+      serviceAccountName: gb10-tp-port-guard
+      hostPID: true
+      priorityClassName: system-node-critical
+      nodeSelector:
+        node-class: gb10
+      tolerations:
+        - operator: Exists
+      terminationGracePeriodSeconds: 10
+      containers:
+        - name: guard
+          image: docker.io/alpine/kubectl:1.37.3@sha256:b35b0e25edaaa9ca3c2d2bd08a19a26983d82dfb82ab9e287f3c9610d0b5eb3d
+          command: ["sh", "-c"]
+          env:
+            - name: PORTS
+              value: "8000, 25001"
+            - name: ALLOW
+              value: "127.0.0.0/8, 10.42.0.0/16, 192.168.200.0/24"
+            - name: NODE_IP
+              valueFrom:
+                fieldRef: { fieldPath: status.hostIP }
+          args:
+            - |
+              T=tp_port_guard
+              host() { nsenter -t 1 -m -n -- "$@"; }
+              trap 'host nft delete table inet $T 2>/dev/null; echo "removed table $T"; exit 0' TERM INT
+              last=""
+              while :; do
+                ips=$(kubectl get nodes -o jsonpath='{range .items[*]}{range .status.addresses[?(@.type=="InternalIP")]}{.address}{"\n"}{end}{end}' \
+                      | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | sort -u | paste -sd, -)
+                case ",$ips," in
+                  *",$NODE_IP,"*)
+                    host nft list table inet $T >/dev/null 2>&1 || last=""
+                    if [ "$ips" != "$last" ]; then
+                      printf '%s\n' \
+                        "table inet $T {}" \
+                        "delete table inet $T" \
+                        "table inet $T {" \
+                        "  set allow4 { type ipv4_addr; flags interval; auto-merge; elements = { $ALLOW, $ips } }" \
+                        "  chain input {" \
+                        "    type filter hook input priority filter - 10; policy accept;" \
+                        "    iifname \"lo\" accept" \
+                        "    tcp dport { $PORTS } ip saddr @allow4 accept" \
+                        "    tcp dport { $PORTS } counter drop" \
+                        "  }" \
+                        "}" | host nft -f - \
+                        && { last=$ips; echo "$(date -Iseconds) ports {$PORTS} limited to $ALLOW, nodes $ips"; } \
+                        || echo "$(date -Iseconds) nft apply failed; previous rules (if any) remain"
+                    fi ;;
+                  *) echo "$(date -Iseconds) node list unusable ('$ips'); keeping current rules" ;;
+                esac
+                sleep 60 & wait $!
+              done
+          securityContext:
+            privileged: true
+          resources:
+            requests: { cpu: 5m, memory: 32Mi }
+            limits: { memory: 64Mi }
