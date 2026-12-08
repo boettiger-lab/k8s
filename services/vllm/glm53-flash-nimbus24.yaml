@@ -42,7 +42,7 @@ metadata:
   labels:
     k8s-app: vllm-nimbus2-glm53
 spec:
-  replicas: 1
+  replicas: 0   # the pair serves glm53-flash-dd-nimbus24.yaml (same recipe + DevelopingDad patches)
   strategy:
     type: Recreate
   selector:
@@ -171,7 +171,7 @@ metadata:
   labels:
     k8s-app: vllm-nimbus2-glm53
 spec:
-  replicas: 1
+  replicas: 0   # the pair serves glm53-flash-dd-nimbus24.yaml (same recipe + DevelopingDad patches)
   strategy:
     type: Recreate
   selector:
