@@ -139,6 +139,15 @@ data:
         ],
         "gpu_count": 2
       },
+      "mimo-v2.6-flash@nimbus2": {
+        "display_name": "MiMo-V2.6-Flash · DFlash k=7 · vLLM 0.34 · TP2",
+        "description": "Xiaomi's MOPD release (mxfp4/FP8), tensor-parallel across nimbus2 + nimbus4 since 2026-12-08 (nimbus + nimbus3 before)",
+        "power_hosts": [
+          "nimbus2",
+          "nimbus4"
+        ],
+        "gpu_count": 2
+      },
       "q36-mtp-stock": {
         "display_name": "Qwen3.6-35B-A3B NVFP4 · MTP k=3 · vLLM 0.33"
       },

@@ -5,7 +5,7 @@ Each GPU node serves one model at a time, at a fixed URL:
 | Endpoint | Node | Currently | Hardware |
 |---|---|---|---|
 | <https://vllm-nimbus.carlboettiger.info> | nimbus | `qwen3.8` — Qwen3.8-Flash-Next on the Basalt engine (v0.7.0, published pack); the vLLM variants are at 0 | DGX Spark GB10 |
-| <https://vllm-nimbus2.carlboettiger.info> | nimbus2 + nimbus4 | `glm-5.3-flash` — GLM-5.3-Flash FP4-Local, adaptive MTP (DevelopingDad patches), TP2 (since 2026-12-07; DeepSeek-V4-Flash-0731 at 0) | 2× Dell Pro Max GB10 |
+| <https://vllm-nimbus2.carlboettiger.info> | nimbus2 + nimbus4 | `mimo-v2.6-flash` — MiMo-V2.6-Flash-MOPD, DFlash k=7, TP2 (since 2026-12-08; GLM-5.3-Flash and DeepSeek-V4-Flash-0731 at 0) | 2× Dell Pro Max GB10 |
 | <https://vllm-nimbus3.carlboettiger.info> | nimbus3 | `qwen4-35b-a3b` — Qwen4-35B-A3B on the Basalt engine (v0.7.0, published pack); Inkling-2-Mini (Basalt and vLLM) is at 0 | Dell Pro Max GB10 |
 | <https://whisper-cirrus.carlboettiger.info> | cirrus | **speech-to-text**, several models | 2× Quadro RTX 8000 (48 GB each) |
 | <https://vllm-cirrus.carlboettiger.info> | cirrus | *nothing* — see below | — |
@@ -61,8 +61,10 @@ If the hub is down, tokens seen in the last minute keep working and others get a
 | `qwen38-flashnext-nimbus.yaml` | Qwen3.8-Flash-Next NVFP4 (at 0), PLE table mmapped from NVMe (at 0 2026-10-29 to 2026-11-04 for the TensorFold pair) |
 | `qwen38-nimbus.yaml` | Previous nimbus model: Qwen3.8-27B NVFP4 (scaled to 0; kept as the rollback) |
 | `nemotron35-super-nimbus2.yaml` | nimbus2 single-GB10 model, **scaled to 0** 2026-10-28 for the DeepSeek pair: Nemotron 3.5 Super NVFP4 on one GB10, NVIDIA's Spark recipe with draft length 3 and 1M context. Measurements in the manifest header |
-| `deepseek-v4-flash-gb10pair.yaml` | At 0 since 2026-12-07 (the pair serves GLM-5.3-Flash). nimbus2+nimbus4 TP2 pair, owns the `vllm-nimbus2` Service/Ingress: DeepSeek-V4-Flash-0731 (was -DSpark until 2026-10-28), TP2 head + worker. Start order matters — see the manifest header |
-| `glm53-flash-dd-nimbus24.yaml` | **Current** nimbus2+nimbus4 model since 2026-12-08: the b12x GLM recipe plus DevelopingDad's four qualified vLLM patches (adaptive MTP depth, resident expert scales), applied at start; +12% decode (cluster-ops#139) |
+| `deepseek-v4-flash-gb10pair.yaml` | At 0 since 2026-12-07 (the pair serves another model). nimbus2+nimbus4 TP2 pair, owns the `vllm-nimbus2` Service/Ingress: DeepSeek-V4-Flash-0731 (was -DSpark until 2026-10-28), TP2 head + worker. Start order matters — see the manifest header |
+| `mimo-v26-flash-nimbuspair.yaml` | **Current** nimbus2+nimbus4 model since 2026-12-08 (nimbus+nimbus3 2026-11-20..12-07): MiMo-V2.6-Flash-MOPD on stock vLLM 0.34, DFlash k=7, fp8 KV, TP2. Worker first, then head |
+| `copy-mimo-v26-flash-lan.yaml` | Copies the MiMo checkpoint between GB10s over the 10G LAN |
+| `glm53-flash-dd-nimbus24.yaml` | At 0 since 2026-12-08 (the pair serves MiMo again); was the nimbus2+nimbus4 model 2026-12-08: the b12x GLM recipe plus DevelopingDad's four qualified vLLM patches (adaptive MTP depth, resident expert scales), applied at start; +12% decode (cluster-ops#139) |
 | `glm53-flash-nimbus24.yaml` | At 0 since 2026-12-08 (baseline for the patched variant); nimbus2+nimbus4 TP2 2026-12-07/08 (nimbus+nimbus3 before): GLM-5.3-Flash FP4-Local, NVIDIA's 2x Spark recipe on eugr's b12x image, MTP k=5. Worker first, then head |
 | `fetch-glm53-flash.yaml` | Downloads the GLM checkpoint from HF onto each node of a pair |
 | `copy-glm53-flash-lan.yaml` | Copies the GLM checkpoint between GB10s over the 10G LAN (rsync, ~5 min), instead of re-downloading over the 1G uplink |
