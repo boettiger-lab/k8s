@@ -206,7 +206,7 @@ spec:
         app: carbon-api
       annotations:
         # Roll the pod when the config changes -- it is read once at start.
-        checksum/config: "2026-11-21-pair-hosts"
+        checksum/config: "2026-12-08-mimo-nimbus2"
     spec:
       securityContext:
         runAsNonRoot: true
