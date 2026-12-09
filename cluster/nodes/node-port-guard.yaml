@@ -1,0 +1,163 @@
+# Limit cluster-internal host ports to cluster sources, on every node.
+#
+# k3s opens several host ports that only the cluster itself uses, and binds
+# them on all interfaces. This DaemonSet keeps one nftables table per node
+# (`inet node_port_guard`) that accepts those ports only from:
+#   - loopback, the node InternalIPs (read from the API every 60 s, so joins
+#     and removals follow), the pod CIDR 10.42.0.0/16 and the GB10 fabric
+#     192.168.200.0/24, for the TCP ports;
+#   - the node InternalIPs only, for flannel VXLAN (8472/udp).
+# Anything else to those ports is dropped. The table only adds input chains at
+# priority filter-10 with policy accept, so every other port is untouched, and a
+# drop here is final whatever k3s's own iptables chains say.
+#
+# Ports, chosen from the node's labels at each pass:
+#   all nodes      10250 kubelet, 9100 node-exporter, 30000-32767 NodePort
+#                  range (the only sockets there are kube-proxy's health-check
+#                  ports; NodePort traffic itself is DNATed before input and is
+#                  not affected), 8472/udp VXLAN
+#   workers        22 ssh (the GB10s and thelio are reached through cirrus;
+#                  nimbus2 -> nimbus4 uses the fabric). Not on the control plane.
+#   node-class=gb10  8000 and 25001: the vLLM API and torch.distributed TCPStore
+#                  of the hostNetwork TP2 pairs. Clients come in through cirrus
+#                  Traefik; the pair's own traffic uses the fabric. 8730: the
+#                  rsync daemon of the LAN weight copies (copy-*-lan.yaml).
+# The control plane keeps its public services (ssh, 80/443, the API) out of
+# this table.
+#
+# How the allowed callers arrive: pods on the same node keep their pod IP;
+# pods on other nodes reaching a node IP are masqueraded to their node's IP.
+#
+# Deleting the pod removes the table. If the API is unreachable, the last
+# applied rules stay. Recovery if a rule ever locks something out:
+#   kubectl -n kube-system delete ds node-port-guard
+# or, on the node, `nft delete table inet node_port_guard`.
+#
+# Apply: kubectl apply -f cluster/nodes/node-port-guard.yaml
+# Check: kubectl -n kube-system logs -l app=node-port-guard --prefix
+#        nft list table inet node_port_guard   (on the node; counters show drops)
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: node-port-guard
+  namespace: kube-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: node-port-guard
+rules:
+  - apiGroups: [""]
+    resources: ["nodes"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: node-port-guard
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: node-port-guard
+subjects:
+  - kind: ServiceAccount
+    name: node-port-guard
+    namespace: kube-system
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: node-port-guard
+  namespace: kube-system
+  labels:
+    app: node-port-guard
+spec:
+  selector:
+    matchLabels:
+      app: node-port-guard
+  updateStrategy:
+    rollingUpdate:
+      maxUnavailable: 1
+  template:
+    metadata:
+      labels:
+        app: node-port-guard
+    spec:
+      serviceAccountName: node-port-guard
+      hostPID: true
+      priorityClassName: system-node-critical
+      tolerations:
+        - operator: Exists
+      terminationGracePeriodSeconds: 10
+      containers:
+        - name: guard
+          image: docker.io/alpine/kubectl:1.37.3@sha256:b35b0e25edaaa9ca3c2d2bd08a19a26983d82dfb82ab9e287f3c9610d0b5eb3d
+          command: ["sh", "-c"]
+          env:
+            - name: TCP_ALL
+              value: "10250, 9100, 30000-32767"
+            - name: TCP_WORKER
+              value: "22"
+            - name: TCP_GB10
+              value: "8000, 25001, 8730"
+            - name: ALLOW
+              value: "127.0.0.0/8, 10.42.0.0/16, 192.168.200.0/24"
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef: { fieldPath: spec.nodeName }
+            - name: NODE_IP
+              valueFrom:
+                fieldRef: { fieldPath: status.hostIP }
+          args:
+            - |
+              T=node_port_guard
+              host() { nsenter -t 1 -m -n -- "$@"; }
+              trap 'host nft delete table inet $T 2>/dev/null; echo "removed table $T"; exit 0' TERM INT
+              last=""
+              while :; do
+                ips=$(kubectl get nodes -o jsonpath='{range .items[*]}{range .status.addresses[?(@.type=="InternalIP")]}{.address}{"\n"}{end}{end}' \
+                      | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | sort -u | paste -sd, -)
+                labels=$(kubectl get node "$NODE_NAME" -o jsonpath='{.metadata.labels}' 2>/dev/null)
+                tcp="$TCP_ALL"
+                case "$labels" in
+                  *'"node-role.kubernetes.io/control-plane"'*) ;;
+                  ?*) tcp="$tcp, $TCP_WORKER" ;;
+                esac
+                case "$labels" in *'"node-class":"gb10"'*) tcp="$tcp, $TCP_GB10" ;; esac
+                case ",$ips," in
+                  *",$NODE_IP,"*)
+                    if [ -z "$labels" ]; then
+                      echo "$(date -Iseconds) own node labels unreadable; keeping current rules"
+                    else
+                      host nft list table inet $T >/dev/null 2>&1 || last=""
+                      want="$ips|$tcp"
+                      if [ "$want" != "$last" ]; then
+                        printf '%s\n' \
+                          "table inet $T {}" \
+                          "delete table inet $T" \
+                          "table inet $T {" \
+                          "  set nodes4 { type ipv4_addr; elements = { $ips } }" \
+                          "  set allow4 { type ipv4_addr; flags interval; auto-merge; elements = { $ALLOW, $ips } }" \
+                          "  chain input {" \
+                          "    type filter hook input priority filter - 10; policy accept;" \
+                          "    iifname \"lo\" accept" \
+                          "    tcp dport { $tcp } ip saddr @allow4 accept" \
+                          "    tcp dport { $tcp } counter drop" \
+                          "    udp dport 8472 ip saddr @nodes4 accept" \
+                          "    udp dport 8472 counter drop" \
+                          "  }" \
+                          "}" | host nft -f - \
+                          && { last=$want; echo "$(date -Iseconds) tcp {$tcp} from $ALLOW + nodes; udp 8472 from nodes; nodes $ips"; } \
+                          || echo "$(date -Iseconds) nft apply failed; previous rules (if any) remain"
+                      fi
+                    fi ;;
+                  *) echo "$(date -Iseconds) node list unusable ('$ips'); keeping current rules" ;;
+                esac
+                sleep 60 & wait $!
+              done
+          securityContext:
+            privileged: true
+          resources:
+            requests: { cpu: 5m, memory: 32Mi }
+            limits: { memory: 64Mi }
