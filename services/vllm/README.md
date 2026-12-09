@@ -4,9 +4,9 @@ Each GPU node serves one model at a time, at a fixed URL:
 
 | Endpoint | Node | Currently | Hardware |
 |---|---|---|---|
-| <https://vllm-nimbus.carlboettiger.info> | nimbus | `qwen3.8` — Qwen3.8-Flash-Next on the Basalt engine (v0.7.0, published pack); the vLLM variants are at 0 | DGX Spark GB10 |
+| <https://vllm-nimbus.carlboettiger.info> | nimbus | `qwen4-35b-a3b` — Qwen4-35B-A3B on the Basalt engine (v0.7.0, published pack), since 2026-12-09; Qwen3.8-Flash-Next (Basalt and vLLM) is at 0 | DGX Spark GB10 |
 | <https://vllm-nimbus2.carlboettiger.info> | nimbus2 + nimbus4 | `glm-5.3-flash` — GLM-5.3-Flash FP4-Local, adaptive MTP (DevelopingDad patches), TP2 (since 2026-12-07; DeepSeek-V4-Flash-0731 at 0) | 2× Dell Pro Max GB10 |
-| <https://vllm-nimbus3.carlboettiger.info> | nimbus3 | `qwen4-35b-a3b` — Qwen4-35B-A3B on the Basalt engine (v0.7.0, published pack); Inkling-2-Mini (Basalt and vLLM) is at 0 | Dell Pro Max GB10 |
+| <https://vllm-nimbus3.carlboettiger.info> | nimbus3 | *nothing* — node held free for hardening since 2026-12-09 (Qwen4 moved to nimbus; Inkling-2-Mini at 0) | Dell Pro Max GB10 |
 | <https://whisper-cirrus.carlboettiger.info> | cirrus | **speech-to-text**, several models | 2× Quadro RTX 8000 (48 GB each) |
 | <https://vllm-cirrus.carlboettiger.info> | cirrus | *nothing* — see below | — |
 
@@ -47,8 +47,8 @@ If the hub is down, tokens seen in the last minute keep working and others get a
 | `endpoints.yaml` | The Services, Ingresses and Traefik `ServersTransport` — the *stable* half |
 | `stt-cirrus.yaml` | **Current cirrus workload**: the speaches speech-to-text server (parakeet + whisper) |
 | `qwen3-8-cirrus.yaml`, `gemma4-cirrus.yaml` (google/gemma-4-E2B-it) | LLM Deployments on cirrus, both scaled to 0 since cirrus became an ASR node |
-| `basalt-qwen4-nimbus3.yaml` | **Current** nimbus3 model (since 2026-12-07, on nimbus before): Qwen4-35B-A3B on Basalt (github.com/jesdga95/basalt, v0.7.0), engine comparison vs vLLM (cluster-ops#124) |
-| `basalt-flashnext-nimbus.yaml` | **Current** nimbus model: Qwen3.8-Flash-Next on Basalt v0.7.0, 196K context (engine comparison vs `qwen38-flashnext-nimbus.yaml`, cluster-ops#125) |
+| `basalt-qwen4-nimbus.yaml` | **Current** nimbus model (since 2026-12-09; nimbus3 2026-12-07..09, nimbus before): Qwen4-35B-A3B on Basalt (github.com/jesdga95/basalt, v0.7.0), engine comparison vs vLLM (cluster-ops#124) |
+| `basalt-flashnext-nimbus.yaml` | At 0 since 2026-12-09 (nimbus serves Qwen4): Qwen3.8-Flash-Next on Basalt v0.7.0, 196K context (engine comparison vs `qwen38-flashnext-nimbus.yaml`, cluster-ops#125) |
 | `basalt-inkling2-nimbus3.yaml` | At 0 since 2026-12-07 (nimbus3 serves Qwen4): Inkling-2-Mini on Basalt on nimbus3 (engine comparison vs `inkling2-mini-nimbus3.yaml`, cluster-ops#125) |
 | `build-basalt-inkling2-nimbus3.yaml` | Builds Basalt v0.7.0 (inkling2) on nimbus3 and downloads the published Inkling .basalt pack, no GPU |
 | `build-basalt-qwen4-nimbus.yaml` | Builds Basalt v0.7.0 for sm_121 on nimbus and downloads the published Qwen4 .basalt pack |

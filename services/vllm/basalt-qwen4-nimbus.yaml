@@ -1,17 +1,19 @@
-# Qwen4-35B-A3B on the Basalt engine, on nimbus3 (moved from nimbus 2026-12-07, replacing
-# basalt-inkling2-nimbus3.yaml: faster and stronger on glen; nimbus serves Flash-Next).
+# Qwen4-35B-A3B on the Basalt engine, on nimbus (back from nimbus3 2026-12-09, replacing
+# basalt-flashnext-nimbus.yaml, to free nimbus3 for hardening; nimbus3 2026-12-07..09, where it
+# replaced basalt-inkling2-nimbus3.yaml).
 # First an engine comparison against vLLM (qwen4-35b-a3b-nimbus.yaml), cluster-ops#124.
 # Not a vLLM Deployment, but it serves the vLLM endpoint convention (`vllm-endpoint:
-# nimbus3`, model id `qwen4-35b-a3b`, the vllm-api-key secret): one nimbus3 model at a time.
+# nimbus`, model id `qwen4-35b-a3b`, the vllm-api-key secret): one nimbus model at a time.
 #
 # Basalt (github.com/jesdga95/basalt) is a single-user engine for Blackwell, with its own
 # .basalt pack format and OpenAI + Anthropic APIs. On a GB10 its planner budgets from the
 # host's MemAvailable, because the GPU shares the memory pool. glen quality matters as much
 # as speed here.
 #
-# The engine and pack come from build-basalt-qwen4-nimbus3.yaml: Basalt v0.7.0 @ bf55f01d,
-# built for sm_121 (qwen4exp, in src/bf55f01d0fca-qwen4 beside nimbus3's inkling2 build), and
-# the published pack jesdga/Qwen4-35B-A3B-Basalt @ 6c7102b. They live on nimbus3's hostPath, so the Deployment runs them from the same CUDA image the build used.
+# The engine and pack come from build-basalt-qwen4-nimbus.yaml: Basalt v0.7.0 @ bf55f01d,
+# built for sm_121 (src/bf55f01d0fca, the tree basalt-flashnext-nimbus.yaml also runs), and the
+# published pack jesdga/Qwen4-35B-A3B-Basalt @ 6c7102b. On nimbus3 the same build sits in
+# src/bf55f01d0fca-qwen4 (build-basalt-qwen4-nimbus3.yaml). They live on the node's hostPath, so the Deployment runs them from the same CUDA image the build used.
 #
 # Settings match the vLLM test where they can: one request at a time, int8 KV
 # (nearest to vLLM's fp8), no vision. Drafting is the default: on one card that is the pack's
@@ -84,19 +86,19 @@ metadata:
   name: basalt-qwen4
   namespace: vllm
   labels:
-    k8s-app: basalt-nimbus3-qwen4
+    k8s-app: basalt-nimbus-qwen4
 spec:
   replicas: 1
   strategy:
     type: Recreate
   selector:
     matchLabels:
-      k8s-app: basalt-nimbus3-qwen4
+      k8s-app: basalt-nimbus-qwen4
   template:
     metadata:
       labels:
-        k8s-app: basalt-nimbus3-qwen4
-        vllm-endpoint: nimbus3
+        k8s-app: basalt-nimbus-qwen4
+        vllm-endpoint: nimbus
         # /metrics is behind the API key (api-key covers it, not only /v1/*), so the
         # vllm-auth job scrapes it with the key (prometheus-values.yaml). Basalt answers
         # Prometheus's Accept header with text format, `basalt_*` names.
@@ -104,7 +106,7 @@ spec:
     spec:
       priorityClassName: llm-serving   # evicts GB10 notebooks (priorityclass.yaml)
       nodeSelector:
-        kubernetes.io/hostname: nimbus3
+        kubernetes.io/hostname: nimbus
       tolerations:
       - key: dedicated
         operator: Equal
@@ -132,7 +134,7 @@ spec:
           # The venv's python links the image's python3; the runtime needs nothing else.
           command -v python3 >/dev/null || { apt-get update -q && apt-get install -y -q --no-install-recommends python3; }
           # basalt-output-cap.yaml: what `basalt serve` runs, with a 32K default output cap.
-          SRC=/basalt/src/bf55f01d0fca-qwen4
+          SRC=/basalt/src/bf55f01d0fca
           cd "$SRC"
           exec .venv/bin/python /etc/basalt-cap/output_cap.py --engine-bin "$SRC/bin/basalt" \
             --config /etc/basalt/basalt_config.json --api-key "$VLLM_API_KEY"
