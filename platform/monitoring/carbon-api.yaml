@@ -74,7 +74,7 @@ data:
       },
       "qwen4-35b-a3b@nimbus": {
         "display_name": "Qwen4-35B-A3B NVFP4 · MTP · Basalt",
-        "description": "35B-A3B MoE + 20B n-gram embedding, sparse attention, MTP speculative decoding. Served by vLLM (qwen4 image, MTP k=3) on 2026-12-03/04, by the Basalt engine since 2026-12-04"
+        "description": "35B-A3B MoE + 20B n-gram embedding, sparse attention, MTP speculative decoding. Served by vLLM (qwen4 image, MTP k=3) on 2026-12-03/04, by the Basalt engine since 2026-12-04 (on nimbus3 2026-12-07..09)"
       },
       "inkling-2-mini@nimbus3": {
         "display_name": "Inkling-2-Mini NVFP4 · Basalt",
