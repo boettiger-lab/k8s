@@ -1,0 +1,31 @@
+# DNS-only A record pikvm.carlboettiger.info -> the PiKVM console for cirrus.
+# external-dns reads every Ingress (sources: service, ingress) and honours the
+# target annotation, so this Ingress exists only to publish that record. Its class
+# "dns-only" has no controller: Traefik never loads it, and nothing is routed.
+# Not proxied through Cloudflare.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: pikvm
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: pikvm-dns
+  namespace: pikvm
+  annotations:
+    external-dns.kubernetes.io/target: 128.32.85.244
+    external-dns.kubernetes.io/cloudflare-proxied: "false"
+spec:
+  ingressClassName: dns-only
+  rules:
+    - host: pikvm.carlboettiger.info
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: none
+                port:
+                  number: 443
