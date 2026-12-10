@@ -1,7 +1,9 @@
 # MiMo-V2.6-Flash-MOPD (Xiaomi, 309B-A15B, official mxfp4/FP8 release, 165.6 GiB) served
-# TP2 across nimbus (rank 0, API) + nimbus3 (rank 1, headless), on STOCK vllm-openai:v0.34.0.
+# TP2 across nimbus2 (rank 0, API) + nimbus4 (rank 1, headless), on STOCK vllm-openai:v0.34.0.
+# Moved 2026-12-08 from nimbus + nimbus3 (weights copied with copy-mimo-v26-flash-lan.yaml),
+# replacing GLM-5.3-Flash. The measurements below were taken on nimbus + nimbus3.
 #
-# Endpoint: https://vllm-nimbus.carlboettiger.info   (model id `mimo-v2.6-flash`)
+# Endpoint: https://vllm-nimbus2.carlboettiger.info   (model id `mimo-v2.6-flash`)
 #
 # CONFIG (2026-11-22): DFlash k=7 (drafter in the checkpoint's dflash/ folder), fp8 KV, 6 GiB KV.
 # glen ca-30x30 numeric q1-q6, 1 trial: both 6/6; DFlash k=7 287 s total, 24.5 ms per output
@@ -66,7 +68,7 @@
 #   kubectl -n vllm scale deploy/mimo-v26-worker --replicas=1   # wait for Running
 #   kubectl -n vllm scale deploy/mimo-v26-head   --replicas=1
 #
-# Only the head carries `vllm-endpoint: nimbus`; every other nimbus model must be at 0.
+# Only the head carries `vllm-endpoint: nimbus2`; every other nimbus2 model must be at 0.
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -74,9 +76,9 @@ metadata:
   name: mimo-v26-worker
   namespace: vllm
   labels:
-    k8s-app: vllm-nimbus-mimo
+    k8s-app: vllm-nimbus2-mimo
 spec:
-  replicas: 0
+  replicas: 1
   strategy:
     type: Recreate
   selector:
@@ -89,15 +91,15 @@ spec:
     spec:
       priorityClassName: llm-serving
       nodeSelector:
-        kubernetes.io/hostname: nimbus3
+        kubernetes.io/hostname: nimbus4
       tolerations:
       - {key: dedicated, operator: Equal, value: gb10, effect: NoSchedule}
       runtimeClassName: nvidia
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
       hostAliases:
-      - {ip: 192.168.200.12, hostnames: ["nimbus"]}
-      - {ip: 192.168.200.13, hostnames: ["nimbus3"]}
+      - {ip: 192.168.200.12, hostnames: ["nimbus2"]}
+      - {ip: 192.168.200.13, hostnames: ["nimbus4"]}
       containers:
       - name: vllm
         image: vllm/vllm-openai:v0.34.0
@@ -188,9 +190,9 @@ metadata:
   name: mimo-v26-head
   namespace: vllm
   labels:
-    k8s-app: vllm-nimbus-mimo
+    k8s-app: vllm-nimbus2-mimo
 spec:
-  replicas: 0
+  replicas: 1
   strategy:
     type: Recreate
   selector:
@@ -200,19 +202,19 @@ spec:
     metadata:
       labels:
         app: mimo-v26-head
-        vllm-endpoint: nimbus
+        vllm-endpoint: nimbus2
     spec:
       priorityClassName: llm-serving
       nodeSelector:
-        kubernetes.io/hostname: nimbus
+        kubernetes.io/hostname: nimbus2
       tolerations:
       - {key: dedicated, operator: Equal, value: gb10, effect: NoSchedule}
       runtimeClassName: nvidia
       hostNetwork: true
       dnsPolicy: ClusterFirstWithHostNet
       hostAliases:
-      - {ip: 192.168.200.12, hostnames: ["nimbus"]}
-      - {ip: 192.168.200.13, hostnames: ["nimbus3"]}
+      - {ip: 192.168.200.12, hostnames: ["nimbus2"]}
+      - {ip: 192.168.200.13, hostnames: ["nimbus4"]}
       containers:
       - name: vllm
         image: vllm/vllm-openai:v0.34.0

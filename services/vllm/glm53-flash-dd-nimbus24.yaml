@@ -24,6 +24,7 @@
 # nimbus4, no swap; 3.0 GiB of scales resident per rank, KV 502,699 tokens.
 #
 # One GLM serves the pair at a time. Start order: worker first, then head.
+# At 0 since 2026-12-08: the pair serves MiMo-V2.6-Flash (mimo-v26-flash-nimbuspair.yaml).
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -366,7 +367,7 @@ metadata:
   labels:
     k8s-app: vllm-nimbus2-glm53-dd
 spec:
-  replicas: 1
+  replicas: 0
   strategy:
     type: Recreate
   selector:
@@ -509,7 +510,7 @@ metadata:
   labels:
     k8s-app: vllm-nimbus2-glm53-dd
 spec:
-  replicas: 1
+  replicas: 0
   strategy:
     type: Recreate
   selector:
