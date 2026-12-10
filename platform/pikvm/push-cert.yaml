@@ -1,0 +1,56 @@
+# Daily push of the pikvm-tls cert to the PiKVM web UI. The PiKVM installs it
+# only if it changed. Secret pikvm-push-key (id_ed25519) is created by hand.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pikvm-known-hosts
+  namespace: pikvm
+data:
+  known_hosts: |
+    128.32.85.244 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJQXi6pjLmrysVkRDoFsgLTHCO7Zbmom8Lyok5fgXdvu
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: pikvm-cert-push
+  namespace: pikvm
+spec:
+  schedule: "17 7 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      ttlSecondsAfterFinished: 604800
+      template:
+        spec:
+          restartPolicy: Never
+          nodeSelector:
+            kubernetes.io/hostname: cirrus
+          containers:
+            - name: push
+              image: docker.io/alpine:3.24
+              command: ["/bin/sh", "-ec"]
+              args:
+                - |
+                  apk add --no-cache -q openssh-client-default
+                  mkdir -p /work && cp -L /cert/tls.crt /cert/tls.key /work/
+                  tar -cf - -C /work tls.crt tls.key | ssh -i /key/id_ed25519 \
+                    -o BatchMode=yes -o StrictHostKeyChecking=yes \
+                    -o UserKnownHostsFile=/known/known_hosts -o ConnectTimeout=20 \
+                    root@128.32.85.244
+              resources:
+                requests: {cpu: 10m, memory: 32Mi}
+                limits: {memory: 128Mi}
+              volumeMounts:
+                - {name: cert, mountPath: /cert, readOnly: true}
+                - {name: key, mountPath: /key, readOnly: true}
+                - {name: known, mountPath: /known, readOnly: true}
+          volumes:
+            - name: cert
+              secret: {secretName: pikvm-tls}
+            - name: key
+              secret: {secretName: pikvm-push-key, defaultMode: 0400}
+            - name: known
+              configMap: {name: pikvm-known-hosts}

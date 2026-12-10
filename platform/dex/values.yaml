@@ -1,6 +1,6 @@
 # Dex: the cluster's shared OIDC issuer (https://dex.carlboettiger.info).
 #
-#   ./up.sh            (helm upgrade -i dex dex/dex -n dex --version 0.25.2 -f values.yaml)
+#   ./up.sh            (helm upgrade -i dex dex/dex -n dex --version 0.26.0 -f values.yaml)
 #
 # GitHub is not an OIDC issuer for user logins. Dex's GitHub connector turns the
 # same identity JupyterHub uses (GitHub org/team membership) into a real issuer:
@@ -99,7 +99,7 @@ ingress:
     cert-manager.io/cluster-issuer: letsencrypt-production
     # The existing record is DNS-only (resolves straight to cirrus); keep it so
     # external-dns does not flip the host's exposure.
-    external-dns.alpha.kubernetes.io/cloudflare-proxied: "false"
+    external-dns.kubernetes.io/cloudflare-proxied: "false"
   hosts:
   - host: dex.carlboettiger.info
     paths:
@@ -120,3 +120,10 @@ resources:
 # Core infrastructure stays on cirrus; see services/README.md "Node placement".
 nodeSelector:
   kubernetes.io/hostname: cirrus
+
+# Chart 0.26.0 ships app v2.46.0; v2.46.1 is the patch release with the CA
+# distrust fix. Drop this override when the chart catches up.
+# Since v2.46.0 Dex refuses to start on unknown config fields, hence --atomic
+# in up.sh: a bad key rolls back instead of taking logins down.
+image:
+  tag: v2.46.1

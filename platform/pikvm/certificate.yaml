@@ -1,0 +1,18 @@
+# Let's Encrypt cert for the PiKVM web UI, issued by DNS-01 (Cloudflare), so the
+# PiKVM never needs to be reachable. push-cert.yaml copies it to the PiKVM.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: pikvm-tls
+  namespace: pikvm
+spec:
+  secretName: pikvm-tls
+  dnsNames:
+    - pikvm.carlboettiger.info
+  issuerRef:
+    kind: ClusterIssuer
+    name: letsencrypt-production
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always

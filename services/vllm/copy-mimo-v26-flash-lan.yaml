@@ -1,0 +1,156 @@
+# Copy XiaomiMiMo/MiMo-V2.6-Flash-MOPD (165.6 GiB) between GB10s over the 10G office LAN, the
+# same way as copy-glm53-flash-lan.yaml (read that header). Used 2026-12-08 to move MiMo from
+# nimbus+nimbus3 to nimbus2+nimbus4: nimbus -> nimbus2 and nimbus3 -> nimbus4.
+#
+#   kubectl apply -f copy-mimo-v26-flash-lan.yaml
+#   kubectl -n vllm logs -f job/copy-mimo-v26-nimbus2     # and job/copy-mimo-v26-nimbus4
+#   kubectl -n vllm delete -f copy-mimo-v26-flash-lan.yaml   # afterwards: stops the daemons
+#
+# The copy fills page cache on both ends: drop caches (drop-caches-nimbus.yaml) before a load.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: copy-mimo-v26-lan
+  namespace: vllm
+data:
+  serve.sh: |
+    set -euo pipefail
+    apt-get update -q && apt-get install -y -q --no-install-recommends rsync
+    du -sh /hf/hub/models--XiaomiMiMo--MiMo-V2.6-Flash-MOPD
+    cat > /tmp/rsyncd.conf <<EOF
+    port = 8730
+    use chroot = no
+    [hub]
+      path = /hf/hub
+      read only = yes
+      hosts allow = $ALLOW
+      hosts deny = *
+    EOF
+    exec rsync --daemon --no-detach --config=/tmp/rsyncd.conf --log-file=/dev/stdout
+  pull.sh: |
+    set -euo pipefail
+    apt-get update -q && apt-get install -y -q --no-install-recommends rsync
+    M=models--XiaomiMiMo--MiMo-V2.6-Flash-MOPD
+    until rsync --port 8730 "$SRC::hub/" >/dev/null 2>&1; do echo "waiting for $SRC"; sleep 5; done
+    # --delete clears any partial (.incomplete) blobs left by an interrupted HF download.
+    rsync -a --delete --info=progress2 --port 8730 "$SRC::hub/$M/" "/hf/hub/$M/"
+    S="/hf/hub/$M/snapshots/$(cat /hf/hub/$M/refs/main)"
+    echo "shards: $(find -L "$S" -name '*.safetensors' | wc -l)"
+    echo "broken links:"; find "$S" -type l ! -exec test -e {} \; -print
+    du -shL "$S"
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: copy-mimo-v26-src-nimbus
+  namespace: vllm
+  labels: {app: copy-mimo-v26-lan}
+spec:
+  restartPolicy: Never
+  nodeSelector: {kubernetes.io/hostname: nimbus}
+  tolerations:
+  - {key: dedicated, operator: Equal, value: gb10, effect: NoSchedule}
+  hostNetwork: true
+  containers:
+  - name: rsyncd
+    image: python:3.12-bookworm
+    command: ["bash", "/scripts/serve.sh"]
+    env:
+    - {name: ALLOW, value: 128.32.85.173}   # nimbus2
+    resources:
+      requests: {cpu: 500m, memory: 256Mi}
+      limits: {memory: 4Gi}
+    volumeMounts:
+    - {name: hf, mountPath: /hf, readOnly: true}
+    - {name: scripts, mountPath: /scripts}
+  volumes:
+  - {name: hf, hostPath: {path: /home/cboettig/.cache/huggingface, type: Directory}}
+  - {name: scripts, configMap: {name: copy-mimo-v26-lan}}
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: copy-mimo-v26-src-nimbus3
+  namespace: vllm
+  labels: {app: copy-mimo-v26-lan}
+spec:
+  restartPolicy: Never
+  nodeSelector: {kubernetes.io/hostname: nimbus3}
+  tolerations:
+  - {key: dedicated, operator: Equal, value: gb10, effect: NoSchedule}
+  hostNetwork: true
+  containers:
+  - name: rsyncd
+    image: python:3.12-bookworm
+    command: ["bash", "/scripts/serve.sh"]
+    env:
+    - {name: ALLOW, value: 128.32.85.243}   # nimbus4
+    resources:
+      requests: {cpu: 500m, memory: 256Mi}
+      limits: {memory: 4Gi}
+    volumeMounts:
+    - {name: hf, mountPath: /hf, readOnly: true}
+    - {name: scripts, mountPath: /scripts}
+  volumes:
+  - {name: hf, hostPath: {path: /home/cboettig/.cache/huggingface, type: Directory}}
+  - {name: scripts, configMap: {name: copy-mimo-v26-lan}}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: copy-mimo-v26-nimbus2
+  namespace: vllm
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      restartPolicy: OnFailure
+      nodeSelector: {kubernetes.io/hostname: nimbus2}
+      tolerations:
+      - {key: dedicated, operator: Equal, value: gb10, effect: NoSchedule}
+      hostNetwork: true
+      containers:
+      - name: pull
+        image: python:3.12-bookworm
+        command: ["bash", "/scripts/pull.sh"]
+        env:
+        - {name: SRC, value: 128.32.85.239}   # nimbus
+        resources:
+          requests: {cpu: "1", memory: 512Mi}
+          limits: {memory: 4Gi}
+        volumeMounts:
+        - {name: hf, mountPath: /hf}
+        - {name: scripts, mountPath: /scripts}
+      volumes:
+      - {name: hf, hostPath: {path: /home/cboettig/.cache/huggingface, type: Directory}}
+      - {name: scripts, configMap: {name: copy-mimo-v26-lan}}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: copy-mimo-v26-nimbus4
+  namespace: vllm
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      restartPolicy: OnFailure
+      nodeSelector: {kubernetes.io/hostname: nimbus4}
+      tolerations:
+      - {key: dedicated, operator: Equal, value: gb10, effect: NoSchedule}
+      hostNetwork: true
+      containers:
+      - name: pull
+        image: python:3.12-bookworm
+        command: ["bash", "/scripts/pull.sh"]
+        env:
+        - {name: SRC, value: 128.32.85.230}   # nimbus3
+        resources:
+          requests: {cpu: "1", memory: 512Mi}
+          limits: {memory: 4Gi}
+        volumeMounts:
+        - {name: hf, mountPath: /hf}
+        - {name: scripts, mountPath: /scripts}
+      volumes:
+      - {name: hf, hostPath: {path: /home/cboettig/.cache/huggingface, type: Directory}}
+      - {name: scripts, configMap: {name: copy-mimo-v26-lan}}

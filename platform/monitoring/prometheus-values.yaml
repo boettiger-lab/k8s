@@ -1023,6 +1023,27 @@ serverFiles:
               summary: "{{ $labels.node }}: held kernel/GPU/ZFS security updates pending for 7 days"
               description: "{{ $value }} held security updates. Upgrade in a maintenance window, one node at a time: cluster/os-updates/README.md."
 
+      - name: certificates
+        rules:
+          # cert-manager renews 30 days before expiry, so under 14 days means
+          # renewal has failed for two weeks. Reasons: kubectl describe certificate.
+          - alert: CertificateExpiringSoon
+            expr: (certmanager_certificate_expiration_timestamp_seconds - time()) < 14 * 86400
+            for: 1h
+            labels: { severity: warning }
+            annotations:
+              summary: "{{ $labels.namespace }}/{{ $labels.name }}: certificate expires in {{ $value | humanizeDuration }}"
+              description: "cert-manager has not renewed it. kubectl -n {{ $labels.namespace }} describe certificate {{ $labels.name }}; then check its CertificateRequest and Order."
+          # The PiKVM serves a copy of pikvm/pikvm-tls that this daily CronJob
+          # pushes, so a renewed cert is useless until the push succeeds.
+          - alert: PikvmCertPushStale
+            expr: time() - kube_cronjob_status_last_successful_time{namespace="pikvm", cronjob="pikvm-cert-push"} > 50 * 3600
+            for: 1h
+            labels: { severity: warning }
+            annotations:
+              summary: "pikvm-cert-push has not succeeded for {{ $value | humanizeDuration }}"
+              description: "The PiKVM web UI keeps its old cert until a push succeeds. Check the latest Job's logs in namespace pikvm; the PiKVM must be up and reachable from cirrus."
+
       - name: monitoring
         rules:
           # If a scrape target disappears the alerts above go quiet rather than

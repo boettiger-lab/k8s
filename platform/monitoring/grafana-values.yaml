@@ -33,8 +33,18 @@ datasources:
         url: http://prometheus-server.monitoring.svc.cluster.local
         isDefault: true
 
+# grafana/grafana chart 10.5.15 is the last release from grafana/helm-charts
+# (the chart moved to grafana-community/helm-charts, which ships Grafana 13).
+# Until that migration, pin the newest 12.x patch here: 12.3.1 carried 10
+# critical CVEs, 12.4.16 has none.
+image:
+  tag: 12.4.16
+
 # Sidecar watches for ConfigMaps labelled grafana_dashboard and loads them.
 sidecar:
+  # Chart 10.5.15 defaults to 2.5.0 (3 critical CVEs, 2026-11-30); 2.14.3 has none.
+  image:
+    tag: 2.14.3
   dashboards:
     enabled: true
     label: grafana_dashboard
@@ -49,7 +59,7 @@ ingress:
   ingressClassName: traefik
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt-production
-    external-dns.alpha.kubernetes.io/cloudflare-proxied: "false"
+    external-dns.kubernetes.io/cloudflare-proxied: "false"
   hosts:
     - grafana-cirrus.carlboettiger.info
   tls:
