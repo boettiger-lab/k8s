@@ -48,9 +48,16 @@ themselves.
 | [`openshell/`](services/openshell/) | Sandboxed AI-agent runtime (**not yet deployed**) | — |
 | [`armada/`](services/armada/) | Batch/job scheduler (Armada over Pulsar) | [armada-api](https://armada-api.carlboettiger.info) |
 
-Running but **not yet captured here**: the `duckdb-mcp` server in the `mcp` namespace
-(distinct from `services/mcp/`, which is the nimbus GPU data server) and `hxagent`.
-They run from manifests that live elsewhere; folding them in is outstanding work.
+Also running on cirrus, from manifests kept with their own code rather than here:
+
+| Deployment | Provides | Manifests |
+|-----------|----------|-----------|
+| `mcp/duckdb-mcp` | DuckDB MCP server over the public catalogue, the mirror head for NRP outages | [SchmidtDSE/geo-query](https://github.com/SchmidtDSE/geo-query/tree/main/k8s) `k8s/cirrus-*.yaml` |
+| `mcp/sdm-mcp` | Species-distribution MCP server | [SchmidtDSE/hexsdm](https://github.com/SchmidtDSE/hexsdm/tree/main/k8s) `k8s/cirrus-*.yaml` |
+| `hxagent/hxagent` | Long-running agent, egress only, no ingress | `cboettig/hx_agent` (private) `k8s/`, a kustomization |
+
+`mcp/duckdb-mcp` is distinct from `services/mcp/`, which is the nimbus GPU data server.
+Change these in their own repos and apply from there.
 
 ### [`platform/`](platform/) — what holds them up
 
