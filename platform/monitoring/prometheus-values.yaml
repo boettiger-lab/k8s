@@ -634,6 +634,57 @@ serverFiles:
               summary: "{{ $labels.node }}: ZFS pool {{ $labels.zpool }} is {{ $labels.state }}"
               description: "Run `zpool status -x` on the node. A degraded mirror/raidz still serves data, with less redundancy until the disk is replaced."
 
+          # Faults that leave a pool ONLINE (#145). The ZFS event daemon and a
+          # 10-min timer write zfs_health.prom to the textfile collector
+          # (cluster-ops scripts/setup-zfs-zed.sh). Error counters are summed over
+          # the pool's devices and stay up until `zpool clear`, so these keep
+          # firing (once a day) until someone looks and clears them.
+          - alert: ZfsPoolErrors
+            expr: zfs_pool_errors > 0
+            labels: { severity: warning }
+            annotations:
+              summary: "{{ $labels.node }}: ZFS pool {{ $labels.zpool }} has {{ $value }} {{ $labels.type }} errors"
+              description: "`zpool status -v {{ $labels.zpool }}` names the device. A few checksum errors on a redundant pool were repaired; rising counts, or read/write errors, mean a failing disk or cable: check SMART. `zpool clear {{ $labels.zpool }}` resets the counters once dealt with."
+          - alert: ZfsPoolDataErrors
+            expr: zfs_pool_data_errors > 0
+            labels: { severity: critical }
+            annotations:
+              summary: "{{ $labels.node }}: ZFS pool {{ $labels.zpool }} has permanent data errors"
+              description: "ZFS could not repair {{ $value }} block(s). `zpool status -v {{ $labels.zpool }}` lists the affected files: restore them from a snapshot or the off-box copy."
+          # The monthly scrub cron fails silently when the ZFS userland is newer
+          # than the loaded module (k8s#112: tank went Jun–Sep 2026 unscrubbed).
+          # Cron scrubs on the second Sunday, so 40 days allows one late month.
+          # 0 = no scrub on record (never, or replaced by a resilver).
+          - alert: ZfsScrubOverdue
+            expr: time() - zfs_pool_scrub_end_timestamp_seconds > 40 * 86400
+            for: 1h
+            labels: { severity: warning }
+            annotations:
+              summary: "{{ $labels.node }}: ZFS pool {{ $labels.zpool }} not scrubbed in 40 days"
+              description: "Check `zpool status {{ $labels.zpool }}` (scan line) and the zfsutils-linux cron; if `zfs version` shows userland and kmod differ, reboot or reload the module. `zpool scrub {{ $labels.zpool }}` starts one by hand."
+          - alert: ZfsScrubFoundErrors
+            expr: zfs_pool_scrub_errors > 0
+            labels: { severity: warning }
+            annotations:
+              summary: "{{ $labels.node }}: last scrub of {{ $labels.zpool }} found {{ $value }} errors"
+              description: "See `zpool status -v {{ $labels.zpool }}`. Cleared when a later scrub comes back clean."
+          - alert: ZfsEventDaemonDown
+            expr: zfs_zed_up == 0
+            for: 15m
+            labels: { severity: warning }
+            annotations:
+              summary: "{{ $labels.node }}: ZFS event daemon (zfs-zed) is not running"
+              description: "`systemctl status zfs-zed` on the node. Without it faults still show here within 10 min, but no hot-spare or auto-replace action runs."
+          # Each node with a pool writes the file; a stale mtime means the
+          # timer stopped. 30 min = three missed runs.
+          - alert: ZfsHealthMetricsStale
+            expr: time() - node_textfile_mtime_seconds{file=~".*/zfs_health.prom"} > 1800
+            for: 15m
+            labels: { severity: warning }
+            annotations:
+              summary: "{{ $labels.node }}: ZFS health metrics not updated in 30 min"
+              description: "`systemctl status zfs-health-metrics.timer zfs-health-metrics.service` on the node (cluster-ops scripts/setup-zfs-zed.sh)."
+
           # Free space of a pool, read from its root dataset's mount (avail of
           # the root dataset == free in the pool). node-exporter has no pool-size
           # metric, so this is a floor, not a percentage: ~1 TiB is 12-15% of
