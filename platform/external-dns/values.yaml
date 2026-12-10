@@ -6,3 +6,8 @@ env:
       secretKeyRef:
         name: cf-api-token
         key: CF_API_TOKEN
+
+# upsert-only: external-dns creates and updates records but never deletes them
+# (records strand on Ingress delete; clean up by hand). Chart >= 1.24 rejects an
+# unset policy in its schema, so it has to be explicit.
+policy: upsert-only

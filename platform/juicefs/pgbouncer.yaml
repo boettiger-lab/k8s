@@ -122,7 +122,7 @@ spec:
             - { name: userlist, mountPath: /shared }
       containers:
         - name: pgbouncer
-          image: edoburu/pgbouncer:v1.23.1-p2
+          image: edoburu/pgbouncer:v1.26.1-p0
           ports:
             - { containerPort: 5432, name: pgbouncer }
           volumeMounts:
