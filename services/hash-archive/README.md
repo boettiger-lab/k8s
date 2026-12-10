@@ -219,7 +219,7 @@ tar of the PVC taken while scaled to 0.
 
 `hash-archive.carlboettiger.info` already exists as a **Cloudflare-proxied**
 record. The ingress therefore sets
-`external-dns.alpha.kubernetes.io/cloudflare-proxied: "true"` — unlike
+`external-dns.kubernetes.io/cloudflare-proxied: "true"` — unlike
 `titiler`, which uses `"false"` — so external-dns does not flip the record to
 DNS-only and change how the host is exposed. cert-manager's HTTP-01 challenge
 works through the Cloudflare proxy, minting into `hash-archive-tls`.

@@ -26,7 +26,7 @@ Every service under `services/` follows the same pattern.
      name: myservice
      annotations:
        cert-manager.io/cluster-issuer: letsencrypt-production
-       external-dns.alpha.kubernetes.io/cloudflare-proxied: "true"   # or "false"
+       external-dns.kubernetes.io/cloudflare-proxied: "true"   # or "false"
    spec:
      ingressClassName: traefik
      rules:

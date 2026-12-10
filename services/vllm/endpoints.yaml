@@ -110,7 +110,7 @@ metadata:
     # DNS-only (grey cloud): bypass Cloudflare's proxy so long-running / bursty
     # completions aren't cut off by CF's fixed ~100s time-to-first-byte limit
     # (524 errors). Origin serves its own Let's Encrypt cert, so TLS is intact.
-    external-dns.alpha.kubernetes.io/cloudflare-proxied: "false"
+    external-dns.kubernetes.io/cloudflare-proxied: "false"
     # Shared with cirrus -- defined in ../serverstransport.yaml.
     traefik.ingress.kubernetes.io/service.servertransport: vllm-vllm-long-timeout@kubernetescrd
     # Per-user keys: JupyterHub API tokens, plus the shared key for now (llm-auth/).
@@ -173,7 +173,7 @@ metadata:
     # DNS-only (grey cloud): bypass Cloudflare's proxy so long-running / bursty
     # completions aren't cut off by CF's fixed ~100s time-to-first-byte limit (524s).
     # Origin serves its own Let's Encrypt cert, so TLS is intact.
-    external-dns.alpha.kubernetes.io/cloudflare-proxied: "false"
+    external-dns.kubernetes.io/cloudflare-proxied: "false"
     traefik.ingress.kubernetes.io/service.servertransport: vllm-vllm-long-timeout@kubernetescrd
     # Per-user keys: JupyterHub API tokens, plus the shared key for now (llm-auth/).
     traefik.ingress.kubernetes.io/router.middlewares: vllm-llm-auth@kubernetescrd

@@ -12,7 +12,7 @@ metadata:
   name: postgres-ingress
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt-production
-    external-dns.alpha.kubernetes.io/cloudflare-proxied: "true"
+    external-dns.kubernetes.io/cloudflare-proxied: "true"
     # For TCP services, you would need TCP ingress or different approach
     # nginx.ingress.kubernetes.io/tcp-services-configmap: default/postgres-tcp
   labels:
