@@ -92,6 +92,10 @@ data:
         "display_name": "Qwen3.8-Flash-Next NVFP4 · MTP · Basalt",
         "description": "MoE + n-gram table read from the pack as needed; Basalt engine since 2026-12-07 (vLLM before, as qwen@nimbus)"
       },
+      "qwen3.8@nimbus3": {
+        "display_name": "Qwen3.8-Flash-Next NVFP4 · MTP · Basalt",
+        "description": "MoE + n-gram table read from the pack as needed. Basalt v0.7.0, on nimbus3 since 2026-12-11 (on nimbus 2026-12-07..09)"
+      },
       "qwen@nimbus": {
         "display_name": "Qwen3.8-Flash-Next NVFP4 · MTP k=2 · PLE-mmap image",
         "description": "MoE, PLE table mmapped from NVMe, MTP speculative decoding"

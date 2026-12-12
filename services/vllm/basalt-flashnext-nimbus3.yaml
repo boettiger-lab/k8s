@@ -1,17 +1,21 @@
-# Qwen3.8-Flash-Next on the Basalt engine, on nimbus -- an engine comparison against the vLLM
-# recipe (qwen38-flashnext-nimbus.yaml: 26-30 tok/s, glen 207 s/cell), cluster-ops#125. Same
-# endpoint (`vllm-endpoint: nimbus`, the vllm-api-key secret) as the other nimbus models, so
-# exactly one of them may be at 1. Model id `qwen3.8`, as the vLLM recipe served it.
+# Qwen3.8-Flash-Next on the Basalt engine, on nimbus3 since 2026-12-11 (on nimbus 2026-12-07..09,
+# where it was an engine comparison against the vLLM recipe, qwen38-flashnext-nimbus.yaml: 26-30
+# tok/s, glen 207 s/cell; cluster-ops#125). nimbus3 is free until its encrypted-root reinstall
+# (cluster-ops#129); scale this to 0 before that trip. Serves `vllm-endpoint: nimbus3` with the
+# vllm-api-key secret, so exactly one nimbus3 model may be at 1. Model id `qwen3.8`, as the vLLM
+# recipe served it.
 #
-# Engine: the v0.7.0 build from build-basalt-qwen4-nimbus.yaml (`qwen4exp` covers Flash-Next).
-# Pack: fetch-basalt-flashnext-nimbus.yaml, jesdga/Qwen3.8-Flash-Next-Basalt @ ba4f945,
+# Engine: nimbus3's v0.7.0 `qwen4exp` build, src/bf55f01d0fca-qwen4 (build-basalt-qwen4-
+#   nimbus3.yaml; `qwen4exp` covers Flash-Next). nimbus3's src/bf55f01d0fca is Inkling-only.
+# Pack: jesdga/Qwen3.8-Flash-Next-Basalt @ ba4f945, fetched onto nimbus by
+#   fetch-basalt-flashnext-nimbus.yaml and copied to nimbus3 by copy-basalt-flashnext-lan.yaml:
 #   Qwen3.8-FN-NVFP4-DQ6_K.basalt (131,681,979,197 B, sha256 177f9b70...5fad33): NVIDIA's NVFP4
 #   experts, Q6_K dense. Larger than the box (121.7 GiB): Basalt reads the n-gram table's rows
 #   from the file as needed, as the vLLM recipe mmaps it.
 #
-# Fit (2026-12-07, node safety protocol: Qwen4 at 0, caches dropped, MemFree 112.5 GiB, the
-# load watcher on nimbus): loads in 18 s, 67.8 GiB on the GPU + 0.6 GiB RAM, every expert
-# resident. No direct reclaim or swap at any point; free never below 9.7 GiB (low watermark
+# Fit, measured on nimbus (2026-12-07, node safety protocol: Qwen4 at 0, caches dropped,
+# MemFree 112.5 GiB, the load watcher on nimbus): loads in 18 s, 67.8 GiB on the GPU + 0.6 GiB
+# RAM, every expert resident. No direct reclaim or swap at any point; free never below 9.7 GiB (low watermark
 # 4.4). MemAvailable after a prompt of N tokens, ram-reserve 10 GiB: 9.1 GiB at 120K, 7.4 at
 # 240K; with ram-reserve 6 GiB, 8.0 at 120K. Hence max-context 196608, which keeps it >= 8 GiB
 # (the protocol's bar; gpu-hang-watchdog itself acts only on low MemAvailable WITH reclaim
@@ -57,19 +61,19 @@ metadata:
   name: basalt-flashnext
   namespace: vllm
   labels:
-    k8s-app: basalt-nimbus-flashnext
+    k8s-app: basalt-nimbus3-flashnext
 spec:
-  replicas: 0   # nimbus serves basalt-qwen4 (2026-12-09); one nimbus model at a time
+  replicas: 1
   strategy:
     type: Recreate
   selector:
     matchLabels:
-      k8s-app: basalt-nimbus-flashnext
+      k8s-app: basalt-nimbus3-flashnext
   template:
     metadata:
       labels:
-        k8s-app: basalt-nimbus-flashnext
-        vllm-endpoint: nimbus
+        k8s-app: basalt-nimbus3-flashnext
+        vllm-endpoint: nimbus3
         # /metrics is behind the API key (api-key covers it, not only /v1/*), so the
         # vllm-auth job scrapes it with the key (prometheus-values.yaml). Basalt answers
         # Prometheus's Accept header with text format, `basalt_*` names.
@@ -77,7 +81,7 @@ spec:
     spec:
       priorityClassName: llm-serving   # evicts GB10 notebooks (priorityclass.yaml)
       nodeSelector:
-        kubernetes.io/hostname: nimbus
+        kubernetes.io/hostname: nimbus3
       tolerations:
       - key: dedicated
         operator: Equal
@@ -105,7 +109,7 @@ spec:
           # The venv's python links the image's python3; the runtime needs nothing else.
           command -v python3 >/dev/null || { apt-get update -q && apt-get install -y -q --no-install-recommends python3; }
           # basalt-output-cap.yaml: what `basalt serve` runs, with a 32K default output cap.
-          SRC=/basalt/src/bf55f01d0fca
+          SRC=/basalt/src/bf55f01d0fca-qwen4
           cd "$SRC"
           exec .venv/bin/python /etc/basalt-cap/output_cap.py --engine-bin "$SRC/bin/basalt" \
             --config /etc/basalt/basalt_config.json --api-key "$VLLM_API_KEY"

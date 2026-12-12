@@ -1,0 +1,100 @@
+# Copy Basalt's Qwen3.8-Flash-Next pack (packs/jesdga-flashnext-ba4f945, 122.6 GiB) from nimbus
+# to nimbus3 over the 10G office LAN instead of downloading it again over the 1G campus uplink,
+# for basalt-flashnext-nimbus3.yaml. Same pattern as copy-glm53-flash-lan.yaml: a read-only
+# rsync daemon on the source's LAN address (hostNetwork, port 8730, which node-port-guard admits
+# from cluster sources) that admits only the destination, and a Job on the destination that
+# pulls the directory and checks the pack's sha256 (fetch-basalt-flashnext-nimbus.yaml's).
+#
+#   kubectl apply -f copy-basalt-flashnext-lan.yaml
+#   kubectl -n vllm logs -f job/copy-basalt-flashnext-nimbus3
+#   kubectl -n vllm delete -f copy-basalt-flashnext-lan.yaml   # afterwards: stops the daemon
+#
+# The copy fills page cache on both ends: drop caches before a load.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: copy-basalt-flashnext-lan
+  namespace: vllm
+data:
+  serve.sh: |
+    set -euo pipefail
+    apt-get update -q && apt-get install -y -q --no-install-recommends rsync
+    du -sh /basalt/packs/jesdga-flashnext-ba4f945
+    cat > /tmp/rsyncd.conf <<CONF
+    port = 8730
+    use chroot = no
+    [packs]
+      path = /basalt/packs
+      read only = yes
+      hosts allow = $ALLOW
+      hosts deny = *
+    CONF
+    exec rsync --daemon --no-detach --config=/tmp/rsyncd.conf --log-file=/dev/stdout
+  pull.sh: |
+    set -euo pipefail
+    apt-get update -q && apt-get install -y -q --no-install-recommends rsync
+    D=jesdga-flashnext-ba4f945
+    until rsync --port 8730 "$SRC::packs/" >/dev/null 2>&1; do echo "waiting for $SRC"; sleep 5; done
+    # .cache/ holds the HF downloader's lock files, which the daemon cannot read.
+    rsync -a --exclude=.cache --info=progress2 --port 8730 "$SRC::packs/$D/" "/basalt/packs/$D/"
+    echo "177f9b70c63ecd7efd17fc705ad85a8c8253d59e4f04dd10a001b556d15fad33  /basalt/packs/$D/Qwen3.8-FN-NVFP4-DQ6_K.basalt" | sha256sum -c
+    ls -l "/basalt/packs/$D"
+    df -h /basalt
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: copy-basalt-flashnext-src-nimbus
+  namespace: vllm
+  labels: {app: copy-basalt-flashnext-lan}
+spec:
+  restartPolicy: Never
+  nodeSelector: {kubernetes.io/hostname: nimbus}
+  tolerations:
+  - {key: dedicated, operator: Equal, value: gb10, effect: NoSchedule}
+  hostNetwork: true
+  containers:
+  - name: rsyncd
+    image: python:3.12-bookworm
+    command: ["bash", "/scripts/serve.sh"]
+    env:
+    - {name: ALLOW, value: 128.32.85.230}   # nimbus3
+    resources:
+      requests: {cpu: 500m, memory: 256Mi}
+      limits: {memory: 4Gi}
+    volumeMounts:
+    - {name: basalt, mountPath: /basalt, readOnly: true}
+    - {name: scripts, mountPath: /scripts}
+  volumes:
+  - {name: basalt, hostPath: {path: /home/cboettig/.cache/basalt, type: Directory}}
+  - {name: scripts, configMap: {name: copy-basalt-flashnext-lan}}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: copy-basalt-flashnext-nimbus3
+  namespace: vllm
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      restartPolicy: OnFailure
+      nodeSelector: {kubernetes.io/hostname: nimbus3}
+      tolerations:
+      - {key: dedicated, operator: Equal, value: gb10, effect: NoSchedule}
+      hostNetwork: true
+      containers:
+      - name: pull
+        image: python:3.12-bookworm
+        command: ["bash", "/scripts/pull.sh"]
+        env:
+        - {name: SRC, value: 128.32.85.239}   # nimbus
+        resources:
+          requests: {cpu: "1", memory: 512Mi}
+          limits: {memory: 4Gi}
+        volumeMounts:
+        - {name: basalt, mountPath: /basalt}
+        - {name: scripts, mountPath: /scripts}
+      volumes:
+      - {name: basalt, hostPath: {path: /home/cboettig/.cache/basalt, type: Directory}}
+      - {name: scripts, configMap: {name: copy-basalt-flashnext-lan}}
