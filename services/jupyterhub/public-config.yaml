@@ -184,7 +184,7 @@ singleuser:
                               continue
                           entries = {}
                           for m in data:
-                              # vLLM reports max_model_len; llama.cpp-style servers report meta.n_ctx.
+                              # vLLM reports max_model_len; Basalt reports meta.n_ctx.
                               ctx = int(m.get("max_model_len") or (m.get("meta") or {}).get("n_ctx") or 32768)
                               entries[m["id"]] = {
                                   "name": f"{m['id']} ({machine})",
