@@ -184,7 +184,8 @@ singleuser:
                               continue
                           entries = {}
                           for m in data:
-                              ctx = int(m.get("max_model_len") or 32768)
+                              # vLLM reports max_model_len; Basalt reports meta.n_ctx.
+                              ctx = int(m.get("max_model_len") or (m.get("meta") or {}).get("n_ctx") or 32768)
                               entries[m["id"]] = {
                                   "name": f"{m['id']} ({machine})",
                                   "limit": {"context": ctx, "output": min(32768, ctx // 4)},
