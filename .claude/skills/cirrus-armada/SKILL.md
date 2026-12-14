@@ -71,6 +71,9 @@ message about Armada or kubectl.
   CPU type.
 - GPU jobs need `runtimeClassName: nvidia`. A slice shares the whole card with other pods,
   so ask for one; more slices do not buy exclusive use.
+- Large temporary files on cirrus go on the scratch disk, a `cirrus-scratch` generic ephemeral
+  volume pinned to `kubernetes.io/hostname: cirrus` (user docs, "Scratch space"). An
+  `ephemeral-storage` request lands on cirrus's root disk, which holds the control plane.
 - Evicted jobs return to the queue and start over, so long jobs checkpoint to cirrus S3. An
   out-of-memory kill or non-zero exit fails without retry.
 
