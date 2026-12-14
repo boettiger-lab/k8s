@@ -31,7 +31,15 @@ import base64
 
 ISSUER = os.environ.get("ARMADA_DEX_ISSUER", "https://dex.carlboettiger.info")
 CLIENT_ID = os.environ.get("ARMADA_DEX_CLIENT_ID", "armadactl")
+# armada-server accepts tokens whose `aud` contains armadactl. Another client
+# (armadactl-jupyter in notebooks) asks Dex to add it; Dex allows this because
+# armadactl lists that client in trustedPeers (platform/dex/values.yaml). Each
+# client has its own refresh token, so logins in different places don't revoke
+# each other.
+AUDIENCE = "armadactl"
 SCOPES = "openid profile email groups offline_access"
+if CLIENT_ID != AUDIENCE:
+    SCOPES += " audience:server:client_id:" + AUDIENCE
 CACHE = os.path.join(
     os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")),
     "armada", "dex-token.json")
@@ -78,7 +86,7 @@ def save(tok):
     tmp = CACHE + ".tmp"
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
-        json.dump({"id_token": tok["id_token"],
+        json.dump({"client_id": CLIENT_ID, "id_token": tok["id_token"],
                    "refresh_token": tok.get("refresh_token", "")}, f)
     os.replace(tmp, CACHE)
 
@@ -125,6 +133,8 @@ def main():
         log("armada-dex-token: cache removed")
         return
     cached = load()
+    if cached.get("client_id", "armadactl") != CLIENT_ID:
+        cached = {}  # made for another client: its refresh token is useless here
     tok = None
     if jwt_exp(cached.get("id_token", "")) > time.time() + 60:
         tok = cached

@@ -73,9 +73,22 @@ config:
     redirectURIs:
     - /device/callback
   # armadactl (services/armada/): public, device-grant login. armada-server
-  # checks `aud` == armadactl (auth.openIdAuth.clientId).
+  # checks `aud` contains armadactl (auth.openIdAuth.clientId).
   - id: armadactl
     name: Armada CLI
+    public: true
+    redirectURIs:
+    - /device/callback
+    # Lets armadactl-jupyter ask for tokens with armadactl in `aud`.
+    trustedPeers:
+    - armadactl-jupyter
+  # armadactl in JupyterHub notebooks. Same user (`sub` and groups come from
+  # GitHub, not the client), but Dex keeps one refresh token per user per
+  # client, so a login in a notebook no longer revokes one on a laptop or host,
+  # and the reverse. armada-dex-token requests
+  # audience:server:client_id:armadactl, so armada-server accepts its tokens.
+  - id: armadactl-jupyter
+    name: Armada CLI (JupyterHub)
     public: true
     redirectURIs:
     - /device/callback

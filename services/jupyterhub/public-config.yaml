@@ -435,6 +435,9 @@ hub:
         # model, so the user's chosen model stays in force. Missing file = no-op.
         OPENCODE_CONFIG: /tmp/lab-llm/config.json
         KILO_CONFIG: /tmp/lab-llm/config.json
+        # Armada login from notebooks uses its own Dex client, so it does not
+        # sign the user out of armadactl on a laptop (platform/dex/values.yaml).
+        ARMADA_DEX_CLIENT_ID: armadactl-jupyter
         GH_SCOPED_CREDS_CLIENT_ID: "Iv1.8d384d9612c2ecc3"
         GH_SCOPED_CREDS_APP_URL: "https://github.com/apps/jupyterhub-gh-creds"
         # CPU math-library thread defaults. BLAS/OpenMP/PyTorch otherwise spawn one
