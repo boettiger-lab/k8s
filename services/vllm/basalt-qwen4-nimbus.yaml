@@ -15,8 +15,8 @@
 # published pack jesdga/Qwen4-35B-A3B-Basalt @ 6c7102b. On nimbus3 the same build sits in
 # src/bf55f01d0fca-qwen4 (build-basalt-qwen4-nimbus3.yaml). They live on the node's hostPath, so the Deployment runs them from the same CUDA image the build used.
 #
-# Settings match the vLLM test where they can: one request at a time, int8 KV
-# (nearest to vLLM's fp8), no vision. Drafting is the default: on one card that is the pack's
+# Settings match the vLLM test where they can (int8 KV, nearest to vLLM's fp8; no vision),
+# except that up to 4 requests run at once (max-running 4 since 2026-12-14, below). Drafting is the default: on one card that is the pack's
 # DFlash 2 block drafter (`"drafter": "mtp"` picks the MTP head); greedy output is the same
 # either way. relaxed-drafting stays off because it changes output. Reserves:
 # vram-reserve-mib (graphs, scratch) plus ram-reserve-mib (the rest of the system). They come
@@ -51,6 +51,23 @@
 #   n1204-basalt-qwen4): 60/60 pass, 31.9 s median per cell, 66.8 tok/s median.
 #   Qwen3.6 on vLLM, same questions (r1202, glen v4.9.1, older app commits): 55/60, 35.6 s, 90.1.
 #   Variant screen: cluster-ops#124.
+#
+# max-running 4, measured 2026-12-14 on the same build and pack (was 1). Start log: 4 slots, each
+#   up to the whole 1,048,576 context; every expert still resident; the elastic KV ceiling is now
+#   47.1 GiB (11.9 with one slot). KV costs ~1.3 GiB per 100K tokens held, so only ~3.6M tokens
+#   held at once reach that ceiling, which would leave MemAvailable near 8.5 GiB.
+#   Isolation: 4 greedy prompts, each with its own code word, run alone and then all at once,
+#   twice: every reply kept its own word and topic, none had another's. 4 near-identical
+#   154K-token prompts at once each recalled its own code (121 s; the prompt reads take turns,
+#   ~24 s each). Greedy replies are not byte-identical between runs on this shared server, at
+#   max-running 1 too: Basalt repeats a greedy Qwen4 reply only for the same request history.
+#   Speed: single-stream decode unchanged (80-146 tok/s on the same 512-token prompts vs 85-140
+#   at max-running 1); 4 at once finish 4 x 512 tokens in 10-12 s against ~20 s serial; the
+#   server logged 225-300 tok/s total over 3-4 streams.
+#   Memory: MemAvailable min 54.2 / 52.4 / 46.5 GiB with 1 / 2 / 4 concurrent 154K prompts (from
+#   ~55.6 idle); no swap.
+#   A 389K-token prompt read still blocks a short request (TTFT 65.9 s): it did not go first at
+#   a chunk boundary as Basalt's docs describe, so one huge prompt still stalls everyone.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -67,7 +84,7 @@ data:
           "gpu": "0",
           "kv": "int8",
           "max-context": 1048576,
-          "max-running": 1
+          "max-running": 4
         }
       ],
       "engine": {
