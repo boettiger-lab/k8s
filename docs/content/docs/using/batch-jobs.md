@@ -109,6 +109,45 @@ configuration:
           command: ["sh", "-c", "python run.py && rclone copy out/ rustfs:armada-your-github-login/sweep-2026a/"]
 ```
 
+## Scratch space
+
+Files a job writes inside its container count against its `ephemeral-storage`
+request and land on the node's root disk. On cirrus that disk also holds the
+control plane and the image store, so put large temporary files on cirrus's
+scratch disk instead: mount a `cirrus-scratch` volume, and keep the
+`ephemeral-storage` request small.
+
+```yaml
+    podSpec:
+      nodeSelector:
+        kubernetes.io/hostname: cirrus
+      containers:
+        - name: main
+          resources:
+            requests: { cpu: "4", memory: "8Gi", ephemeral-storage: "1Gi" }
+            limits:   { cpu: "4", memory: "8Gi", ephemeral-storage: "1Gi" }
+          volumeMounts:
+            - { name: work, mountPath: /work }
+      volumes:
+        - name: work
+          ephemeral:
+            volumeClaimTemplate:
+              spec:
+                accessModes: [ReadWriteOnce]
+                storageClassName: cirrus-scratch
+                resources: { requests: { storage: 100Gi } }   # not enforced
+```
+
+- The volume exists only on cirrus, so pin the job there with the
+  `nodeSelector` above. Armada doesn't know which nodes a storage class
+  covers.
+- It is created with the pod and deleted with it. Copy results to object
+  storage before the job exits.
+- The size isn't enforced, and the disk is a single worn drive with no
+  redundancy: fine for intermediate files, not for anything you need to keep.
+- On the GB10s, request `ephemeral-storage` as usual; they have no scratch
+  disk.
+
 ## Choosing hardware
 
 Without a `nodeSelector`, a job runs on whichever node has room. To pin it, add
