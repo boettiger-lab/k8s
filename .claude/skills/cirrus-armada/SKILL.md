@@ -87,7 +87,7 @@ message about Armada or kubectl.
   `AWS_ENDPOINT_URL` (the in-cluster endpoint `http://rustfs-s3.rustfs.svc:9000`),
   `AWS_REGION` and an rclone remote named `rustfs` with bucket checks off, so
   `rclone copy out/ rustfs:armada-cboettig/<project>/`, boto3 and the AWS CLI need no
-  config file. Use only the submitting queue's Secret.
+  config file.
 - The key reads, writes and deletes in that one bucket and nothing else. Private inputs
   (such as the Regrid parcels) come with their own short-lived key, which Carl puts in
   `armada-jobs`; read it with `secretKeyRef`. Public buckets can be read anonymously.
