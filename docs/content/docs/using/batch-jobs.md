@@ -87,6 +87,31 @@ Finished pods are cleaned up, so anything left only on the pod's disk or
 in its logs is lost. Values in the job file, environment variables included, are
 visible to cluster admins.
 
+## Job storage
+
+Each queue comes with its own bucket on the lab's object store, named
+`armada-` followed by the queue name, and a key for it in the Secret
+`rustfs-armada-` followed by the queue name. The key can read, write and
+delete objects in that bucket and nothing else, so it is meant for a job's
+own results and checkpoints. Keep each project under its own prefix, such as
+`armada-your-github-login/my-project/`. Private input data comes with its own
+key.
+
+Load the Secret with `envFrom`. It sets the key, the endpoint and an rclone
+remote called `rustfs`, so rclone, boto3 and the AWS CLI need no further
+configuration:
+
+```yaml
+      containers:
+        - name: main
+          envFrom:
+            - secretRef: { name: rustfs-armada-your-github-login }
+          command: ["sh", "-c", "python run.py && rclone copy out/ rustfs:armada-your-github-login/sweep-2026a/"]
+```
+
+Every queue's jobs run in the same namespace, so use only your own queue's
+Secret.
+
 ## Choosing hardware
 
 Without a `nodeSelector`, a job runs on whichever node has room. To pin it, add
