@@ -10,7 +10,12 @@
 # submit to, cancel in, reprioritize or watch the queue; lab owners can act on
 # every queue (permissionGroupMapping in armada-server.yaml).
 #
-# Running it again updates the queue's permissions (idempotent).
+# It also gives the user a RustFS bucket armada-<queue> and a key for it in Secret
+# rustfs-armada-<queue> (namespace armada-jobs), through user-storage.sh. See
+# remove-user.sh for the reverse and `./user-storage.sh rotate <queue>` for a new key.
+#
+# Running it again updates the queue's permissions and the bucket policy
+# (idempotent); an existing key is kept.
 # Needs: gh (any login), python3, armadactl with a `cirrus` context, and an
 # Armada login in boettiger-lab:owners (only owners may create queues).
 set -euo pipefail
@@ -52,4 +57,8 @@ if armadactl -c "$CONTEXT" get queue "$QUEUE" >/dev/null 2>&1; then
   armadactl -c "$CONTEXT" update $DRY -f "$f"
 else
   armadactl -c "$CONTEXT" create $DRY -f "$f"
+fi
+
+if [ -z "$DRY" ]; then
+  "$(dirname "$0")/user-storage.sh" add "$QUEUE"
 fi

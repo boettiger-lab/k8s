@@ -3,7 +3,7 @@ name: cirrus-armada
 description: Running batch jobs on the lab's cirrus cluster through its Armada queue (armadactl context `cirrus`). Use before submitting, watching or cancelling cirrus Armada jobs, sizing their memory or GPU requests, choosing nodes, or moving data in and out of them, when deciding between cirrus and NRP for a batch job, and whenever it is unclear whether kubectl or armadactl points at cirrus or at NRP Nautilus.
 metadata:
   author: boettiger-lab
-  version: "2.1"
+  version: "2.2"
 ---
 
 # Batch jobs on cirrus Armada
@@ -61,7 +61,7 @@ message about Armada or kubectl.
 
 - Generate specs from a task list with a script. hexplanner's `scripts/armada_cirrus.py`
   is a worked example: one job per TSV line, source uploaded to cirrus S3, results uploaded at
-  the end.
+  the end (it still uses the older `hexplanner-minio` key).
 - Pin image tags, never `:latest`, and size memory from measured peaks: requests equal
   limits, at least 1Gi. Oversized requests make jobs wait longer for room.
 - The server adds the `dedicated=gb10` toleration itself, so jobs need none.
@@ -79,11 +79,22 @@ message about Armada or kubectl.
 - Pod logs are not retrievable after a job ends. Write every log and result to cirrus S3
   (rustfs-s3, https://s3.carlboettiger.info; MinIO is retired, though the `minio.` name
   still answers) before exiting, including on failure (`trap`).
-- Each project uses a bucket-scoped key that Carl puts in a Secret in `armada-jobs`; jobs
-  read it with `secretKeyRef`. Never print a key or put one in a job spec or repo.
-- rclone needs no config file: set `RCLONE_CONFIG_S3_TYPE=s3`,
-  `RCLONE_CONFIG_S3_PROVIDER=Other`, `RCLONE_CONFIG_S3_ENV_AUTH=true`,
-  `RCLONE_CONFIG_S3_ENDPOINT=...` and `RCLONE_CONFIG_S3_NO_CHECK_BUCKET=true`.
+- Job output and checkpoints go to the queue's own bucket, `armada-<queue>` (for Carl,
+  `armada-cboettig`), with one prefix per project: `armada-cboettig/<project>/`. Do not
+  create a bucket per project; the key cannot create buckets.
+- Load the queue's Secret `rustfs-armada-<queue>` with
+  `envFrom: [{secretRef: {name: rustfs-armada-cboettig}}]`. It sets the key pair,
+  `AWS_ENDPOINT_URL` (the in-cluster endpoint `http://rustfs-s3.rustfs.svc:9000`),
+  `AWS_REGION` and an rclone remote named `rustfs` with bucket checks off, so
+  `rclone copy out/ rustfs:armada-cboettig/<project>/`, boto3 and the AWS CLI need no
+  config file.
+- The key reads, writes and deletes in that one bucket and nothing else. Private inputs
+  (such as the Regrid parcels) come with their own short-lived key, which Carl puts in
+  `armada-jobs`; read it with `secretKeyRef`. Public buckets can be read anonymously.
+- Never print a key or put one in a job spec or repo. Presigned URLs in the job file are
+  the old workaround; they cannot checkpoint, so use the Secret instead.
+- `services/armada/user-storage.sh` creates the bucket and Secret (called by
+  `add-user.sh`) and rotates or removes the key. Carl runs it; it needs the RustFS root key.
 
 ## Job state
 
