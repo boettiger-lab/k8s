@@ -109,9 +109,6 @@ configuration:
           command: ["sh", "-c", "python run.py && rclone copy out/ rustfs:armada-your-github-login/sweep-2026a/"]
 ```
 
-Every queue's jobs run in the same namespace, so use only your own queue's
-Secret.
-
 ## Choosing hardware
 
 Without a `nodeSelector`, a job runs on whichever node has room. To pin it, add
