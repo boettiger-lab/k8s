@@ -1,0 +1,274 @@
+#!/usr/bin/env python3
+"""Temporary rustfs-s3 keys for your own folder, from a Dex (GitHub) login.
+
+Your folder is s3://users/<github-login>/ on https://s3.carlboettiger.info.
+Armada jobs on your queue can read and write the same folder with their own
+key (Secret rustfs-armada-<queue>), so it is the place to hand data between a
+notebook and the jobs it submits.
+
+Usage:
+  s3-dex-creds login     log in (prints a link to approve with GitHub)
+  s3-dex-creds env       print `export ...` lines; use as  eval "$(s3-dex-creds env)"
+  s3-dex-creds process   print keys as JSON for an AWS `credential_process`
+  s3-dex-creds status    show your login, folder and key expiry
+  s3-dex-creds logout    delete the cached login and keys
+
+`env` sets AWS_* (boto3, AWS CLI, GDAL, arrow, DuckDB) and an rclone remote
+named `rustfs`, the same name Armada jobs use:  rclone ls rustfs:users/<login>/
+
+Long-running Python can let the SDK renew keys itself. Add to ~/.aws/config
+
+  [profile rustfs]
+  credential_process = s3-dex-creds process
+  endpoint_url = https://s3.carlboettiger.info
+  region = us-east-1
+
+and use boto3.Session(profile_name="rustfs") or `aws --profile rustfs`. Naming
+the profile explicitly matters: notebooks also carry AWS_ACCESS_KEY_ID in
+their environment, and the SDKs prefer it over a profile chosen by AWS_PROFILE.
+
+How it works: a device login with Dex client `rustfs-s3` gives an ID token
+whose `groups` claim lists your GitHub teams; RustFS STS
+(AssumeRoleWithWebIdentity) turns it into keys under the policy named after
+the team, boettiger-lab:current-members, which allows users/<login>/ only.
+
+Cache, in ~/.config/rustfs (directory 0700, files 0600):
+  dex-token.json  Dex refresh token. Its own client, so it does not sign out
+                  armadactl logins. Renewal re-checks GitHub team membership.
+                  A new device login is needed after 7 days idle / 30 days.
+  sts.json        the keys, reused until 10 minutes before they expire.
+
+Only `login`, or any command run in a terminal, starts a device login. Run
+from a script, an agent or an SDK, a missing login is an error that says to
+run `s3-dex-creds login`, so nothing waits on a link nobody can see.
+
+Standard library only. Keys and tokens go to stdout only in `env` and
+`process`; everything else goes to stderr.
+"""
+import base64
+import contextlib
+import datetime
+import fcntl
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import xml.etree.ElementTree as ET
+
+ISSUER = os.environ.get("S3_DEX_ISSUER", "https://dex.carlboettiger.info")
+CLIENT_ID = "rustfs-s3"  # RustFS accepts only tokens issued to this client
+ENDPOINT = os.environ.get("S3_DEX_ENDPOINT", "https://s3.carlboettiger.info")
+SCOPES = "openid profile email groups offline_access"
+DURATION = int(os.environ.get("S3_DEX_DURATION", "43200"))  # RustFS allows 900-43200 s
+RENEW_BEFORE = 600
+DIR = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config")), "rustfs")
+TOKEN = os.path.join(DIR, "dex-token.json")
+KEYS = os.path.join(DIR, "sts.json")
+STS_NS = "{https://sts.amazonaws.com/doc/2011-06-15/}"
+
+
+def log(msg):
+    print(msg, file=sys.stderr, flush=True)
+
+
+def fail(msg):
+    log("s3-dex-creds: " + msg)
+    sys.exit(1)
+
+
+def http(url, data):
+    req = urllib.request.Request(
+        url, data=urllib.parse.urlencode(data).encode(),
+        headers={"Content-Type": "application/x-www-form-urlencoded"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return r.status, r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, e.read()
+
+
+def dex(path, data):
+    status, body = http(ISSUER + path, data)
+    try:
+        return json.loads(body)
+    except ValueError:
+        fail(f"{path} returned HTTP {status}")
+
+
+def claims(token):
+    try:
+        payload = token.split(".")[1]
+        payload += "=" * (-len(payload) % 4)
+        return json.loads(base64.urlsafe_b64decode(payload))
+    except (IndexError, ValueError):
+        return {}
+
+
+def read(path):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def write(path, obj):
+    os.makedirs(DIR, mode=0o700, exist_ok=True)
+    os.chmod(DIR, 0o700)
+    tmp = path + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(obj, f)
+    os.replace(tmp, path)
+
+
+@contextlib.contextmanager
+def locked():
+    # Dex rotates the refresh token on every use: two processes renewing at
+    # once would each spend the same token, so they take turns.
+    os.makedirs(DIR, mode=0o700, exist_ok=True)
+    fd = os.open(os.path.join(DIR, ".lock"), os.O_WRONLY | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
+def device_login():
+    code = dex("/device/code", {"client_id": CLIENT_ID, "scope": SCOPES})
+    if "device_code" not in code:
+        fail(f"device request failed: {code.get('error', code)}")
+    log("rustfs-s3 login: open this link and approve with GitHub:\n\n    "
+        + code["verification_uri_complete"] + "\n")
+    deadline = time.time() + code.get("expires_in", 300)
+    interval = code.get("interval", 5)
+    while time.time() < deadline:
+        time.sleep(interval)
+        tok = dex("/token", {
+            "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+            "device_code": code["device_code"], "client_id": CLIENT_ID})
+        if "id_token" in tok:
+            return tok
+        err = tok.get("error")
+        if err == "slow_down":
+            interval += 5
+        elif err == "expired_token":
+            break
+        elif err != "authorization_pending":
+            fail(f"login failed: {err}")
+    fail("login link expired; run `s3-dex-creds login` again")
+
+
+def id_token(interactive):
+    """A fresh ID token: renewed with the cached refresh token, else a device login."""
+    cached = read(TOKEN)
+    if cached.get("refresh_token"):
+        tok = dex("/token", {"grant_type": "refresh_token",
+                             "refresh_token": cached["refresh_token"],
+                             "client_id": CLIENT_ID})
+        if "id_token" in tok:
+            tok.setdefault("refresh_token", cached["refresh_token"])
+            write(TOKEN, {"refresh_token": tok["refresh_token"]})
+            return tok["id_token"]
+    if not interactive:
+        fail("not logged in, or the login expired (7 days idle / 30 days).\n"
+             "Run `s3-dex-creds login` in a terminal and approve the link.")
+    tok = device_login()
+    write(TOKEN, {"refresh_token": tok.get("refresh_token", "")})
+    return tok["id_token"]
+
+
+def assume_role(token):
+    status, body = http(ENDPOINT + "/", {
+        "Action": "AssumeRoleWithWebIdentity", "Version": "2011-06-15",
+        "DurationSeconds": str(DURATION), "WebIdentityToken": token})
+    try:
+        root = ET.fromstring(body)
+    except ET.ParseError:
+        fail(f"STS returned HTTP {status}")
+    cred = root.find(f".//{STS_NS}Credentials")
+    if cred is None:
+        msg = root.findtext(".//Message") or root.findtext(".//Code") or f"HTTP {status}"
+        fail(f"STS refused the login: {msg}")
+    get = lambda k: cred.findtext(STS_NS + k)
+    # RFC 3339, possibly with nanoseconds; keep whole seconds so every parser
+    # (this script's, botocore's) reads it.
+    exp = re.sub(r"\.\d+", "", get("Expiration") or "")
+    return {"AccessKeyId": get("AccessKeyId"), "SecretAccessKey": get("SecretAccessKey"),
+            "SessionToken": get("SessionToken"), "Expiration": exp,
+            "login": claims(token).get("preferred_username", "")}
+
+
+def expires(keys):
+    try:
+        return datetime.datetime.fromisoformat(
+            keys["Expiration"].replace("Z", "+00:00")).timestamp()
+    except (KeyError, AttributeError, ValueError):
+        return 0
+
+
+def keys(interactive, force=False):
+    with locked():
+        k = read(KEYS)
+        if force or expires(k) < time.time() + RENEW_BEFORE:
+            k = assume_role(id_token(interactive))
+            write(KEYS, k)
+        return k
+
+
+def q(s):
+    return "'" + s.replace("'", "'\"'\"'") + "'"
+
+
+def main():
+    cmd = (sys.argv[1:] or ["env"])[0]
+    tty = sys.stderr.isatty()
+    if cmd in ("-h", "--help", "help"):
+        print(__doc__)
+    elif cmd == "logout":
+        for p in (TOKEN, KEYS):
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(p)
+        log("s3-dex-creds: login and keys removed")
+    elif cmd == "login":
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(TOKEN)
+        k = keys(True, force=True)
+        log(f"Logged in as {k['login']}. Your folder: s3://users/{k['login']}/")
+    elif cmd == "status":
+        k = keys(tty)
+        log(f"login {k['login']}\nfolder s3://users/{k['login']}/\n"
+            f"keys expire {k['Expiration']}")
+    elif cmd == "process":
+        k = keys(False)
+        print(json.dumps({"Version": 1, **{x: k[x] for x in (
+            "AccessKeyId", "SecretAccessKey", "SessionToken", "Expiration")}}))
+    elif cmd == "env":
+        k = keys(tty)
+        env = {
+            "AWS_ACCESS_KEY_ID": k["AccessKeyId"],
+            "AWS_SECRET_ACCESS_KEY": k["SecretAccessKey"],
+            "AWS_SESSION_TOKEN": k["SessionToken"],
+            "AWS_ENDPOINT_URL": ENDPOINT,
+            "AWS_REGION": "us-east-1",
+            "RCLONE_CONFIG_RUSTFS_TYPE": "s3",
+            "RCLONE_CONFIG_RUSTFS_PROVIDER": "Other",
+            "RCLONE_CONFIG_RUSTFS_ENV_AUTH": "true",
+            "RCLONE_CONFIG_RUSTFS_ENDPOINT": ENDPOINT,
+            "RCLONE_CONFIG_RUSTFS_FORCE_PATH_STYLE": "true",
+            "RCLONE_S3_NO_CHECK_BUCKET": "true",
+        }
+        for name, value in env.items():
+            print(f"export {name}={q(value)}")
+        print(f"# folder s3://users/{k['login']}/, keys expire {k['Expiration']}")
+    else:
+        fail(f"unknown command {cmd!r}; see s3-dex-creds --help")
+
+
+if __name__ == "__main__":
+    main()

@@ -23,7 +23,7 @@ RUN install -d -o "${NB_USER}" -g "${NB_USER}" -m 0700 "${HOME}/.kube" && \
 # armadactl, for the Armada batch queue on NRP. Also installs the D-Bus +
 # Secret Service stack it needs to cache its OIDC token; without that it
 # re-authenticates on every invocation, and NRP's device codes expire in 60s.
-COPY install-armada.sh armada-dex-token armada-config-merge /tmp/armada/
+COPY install-armada.sh armada-dex-token armada-config-merge s3-dex-creds /tmp/armada/
 RUN bash /tmp/armada/install-armada.sh && rm -rf /tmp/armada
 
 COPY install-claude.sh /tmp/install-claude.sh
