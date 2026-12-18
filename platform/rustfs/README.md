@@ -12,7 +12,8 @@ Deploy RustFS (S3-compatible object storage) on Kubernetes with OpenEBS ZFS stor
 > | `s3-cutover-certs.yaml` | `rustfs-s3` | | certificates for `minio.` and `data.`, issued before the cutover |
 > | `cutover.sh` | `rustfs-s3` | | the cutover (done 2026-11-18). History only: the rollback window closed when MinIO was removed, and `minio-svc` is gone |
 > | `copy-bucket-settings.sh` | `rustfs-s3` | | anonymous policies, lifecycle, versioning, quota from MinIO; re-run at the cutover |
-> | `sts-check-setup.sh`, `sts-check.sh` | `rustfs-s3` | | Dex → STS check: GitHub device login, temporary keys, allow/deny tests |
+> | `users-space.sh`, `policy-current-members.json` | `rustfs-s3` | | bucket `users` and policy `boettiger-lab:current-members`: each member's folder `users/<login>/`, reached with temporary keys from a Dex login (STS) |
+> | `sts-check.sh` | `rustfs-s3` | | Dex → STS check: GitHub device login, temporary keys, allow/deny tests on `users/` |
 >
 > `rustfs-s3` pushes its metrics to Prometheus (OTLP; env in `s3.yaml`); dashboard and
 > alerts are in `../monitoring/` (`grafana-dashboard-rustfs.yaml`, group `object-store`).
