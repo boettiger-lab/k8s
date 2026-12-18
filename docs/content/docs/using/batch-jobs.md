@@ -46,7 +46,8 @@ isn't serving a model (a model claims its whole machine).
    `armadactl` gives each command 10 seconds, so a login started from inside a
    command makes that command fail (the login itself still works). The login
    is kept in your home directory and renews itself until you go 7 days without
-   using it, or 30 days in total.
+   using it, or 30 days in total. A notebook keeps its own login, separate from
+   your other machines, but logging in on a second laptop signs out the first.
 
 ## Submitting jobs
 

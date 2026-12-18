@@ -55,6 +55,11 @@ message about Armada or kubectl.
   this repo's manifests, as its README says, and leave secrets in `armada-jobs` to Carl.
 - Login is `armada-dex-token`. Its link does not display inside Claude Code, so Carl runs
   it in another shell when the cached login lapses (7 days unused or 30 days in total).
+- Dex keeps one login per user per client. Notebooks use the client `armadactl-jupyter`,
+  every other machine `armadactl`: a notebook login leaves the host's alone, but a login on
+  a laptop signs out the host, and the reverse. If the host login has lapsed, submit
+  through Carl's notebook login instead of starting a new one:
+  `kubectl -n jupyter exec -i jupyter-cboettig -c notebook -- sh -c 'cat > /tmp/job.yaml && armadactl -c cirrus submit /tmp/job.yaml' < job.yaml`
 - Problems with the cluster itself go to Carl or his armada agent. Do not work around them.
 
 ## Jobs
