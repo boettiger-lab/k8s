@@ -1,0 +1,477 @@
+# DeepSeek-V4-Flash-0731 on stock vLLM v0.35.0 across nimbus2 + nimbus4: the A/B test
+# against Anemll's fork (deepseek-v4-flash-gb10pair.yaml), k8s#291.
+#
+# Same checkpoint, DSpark k=5, parsers, start order and fabric settings as the fork
+# manifest; read its header for those. Differences, all forced by mainline (#291):
+#   --kv-cache-dtype fp8        mainline has nvfp4_ds_mla only for V4.1 and Kimi K3;
+#                               V4's flashinfer_sparse path accepts fp8 only.
+#   --moe-backend b12x          renamed from flashinfer_b12x.
+#   16 fork-only VLLM_* env vars removed (VLLM_DSPARK_*, VLLM_DSV4_*, VLLM_USE_B12X_*,
+#                               VLLM_B12X_W4A16_*, VLLM_TRITON_MLA_SPARSE,
+#                               VLLM_SKIP_INIT_MEMORY_CHECK); mainline ignores them.
+#   --gpu-memory-utilization 0.72 (fork 0.78) and --max-model-len 131072 (fork 300000):
+#                               fp8 KV is larger per token, and the 2026-12-05 v0.34.0
+#                               try at 0.78 aborted on free < low after a 2 s
+#                               allocation burst on nimbus2.
+#
+# No vllm-endpoint label: this is a test and does not take over vllm-nimbus2. Benchmark
+# inside the head pod (hostNetwork, localhost:8000).
+#
+# Start only under the load watcher, after dropping caches and clearing the watermark
+# boost on both nodes, worker first:
+#   ops/scripts/gb10-load-watcher.py --nodes nimbus2,nimbus4 \
+#     --deploys vllm/deepseek-v4-mainline-head,vllm/deepseek-v4-mainline-worker
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: deepseek-v4-mainline-worker
+  namespace: vllm
+  labels:
+    k8s-app: vllm-nimbus2-mainline
+spec:
+  replicas: 0
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: deepseek-v4-mainline-worker
+  template:
+    metadata:
+      labels:
+        app: deepseek-v4-mainline-worker
+    spec:
+      priorityClassName: llm-serving   # evicts GB10 notebooks (priorityclass.yaml)
+      # Pinned by hostname, not by a cache label: a TP rank's identity is its NODE
+      # (--node-rank and the fabric address are both fixed), so this genuinely is
+      # placement by machine rather than by where the weights happen to live.
+      nodeSelector:
+        kubernetes.io/hostname: nimbus4
+      tolerations:
+      - key: dedicated
+        operator: Equal
+        value: gb10
+        effect: NoSchedule
+      runtimeClassName: nvidia
+      # hostNetwork: the TP ranks talk over the CX-7 fabric addresses directly
+      # (192.168.200.x), which pod networking does not carry.
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      hostAliases:
+      - ip: 192.168.200.12
+        hostnames: ["nimbus2"]
+      - ip: 192.168.200.13
+        hostnames: ["nimbus4"]
+      containers:
+      - name: vllm
+        image: vllm/vllm-openai:v0.35.0@sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8000
+          name: http
+        env:
+        # Page-cache drop while loading (vllm-pagecache-drop.yaml). A plain watched start on
+        # 2026-11-21 swapped on nimbus4 (16K pages/min) as the checkpoint streamed through
+        # page cache on top of the model's own allocation.
+        - {name: PYTHONPATH, value: /opt/pagecache-drop}
+        - name: VLLM_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: vllm-api-key
+              key: api-key
+        - name: NODE_RANK
+          value: "1"
+        - name: VLLM_HOST_IP
+          value: "192.168.200.13"
+        - name: B12X_W4A16_TC_DECODE
+          value: "0"
+        - name: DG_JIT_NVCC_COMPILER
+          value: "/usr/local/cuda/bin/nvcc"
+        - name: DG_JIT_USE_NVRTC
+          value: "0"
+        - name: DSPARK_SLOT_CLAMP
+          value: "1"
+        - name: FLASHINFER_CUDA_ARCH_LIST
+          value: "12.1a"
+        - name: FLASHINFER_DISABLE_VERSION_CHECK
+          value: "1"
+        - name: FLASHINFER_WORKSPACE_BASE
+          value: "/hf/flashinfer"
+        - name: GLOO_SOCKET_IFNAME
+          value: "enp1s0f1np1"
+        - name: HF_HOME
+          value: "/hf"
+        - name: HF_HUB_DISABLE_XET
+          value: "1"
+        - name: HF_HUB_OFFLINE
+          value: "1"
+        - name: MASTER_ADDR
+          value: "192.168.200.12"
+        - name: MASTER_PORT
+          value: "25000"
+        - name: NCCL_CROSS_NIC
+          value: "1"
+        - name: NCCL_CUMEM_ENABLE
+          value: "0"
+        - name: NCCL_DEBUG
+          value: "WARN"
+        - name: NCCL_IB_ADDR_FAMILY
+          value: "AF_INET"
+        - name: NCCL_IB_DISABLE
+          value: "0"
+        - name: NCCL_IB_GID_INDEX
+          value: "3"
+        - name: NCCL_IB_HCA
+          value: "rocep1s0f1,roceP2p1s0f1"
+        - name: NCCL_IB_ROCE_VERSION_NUM
+          value: "2"
+        - name: NCCL_IGNORE_CPU_AFFINITY
+          value: "1"
+        - name: NCCL_NET
+          value: "IB"
+        - name: NCCL_NVLS_ENABLE
+          value: "0"
+        - name: NCCL_SOCKET_IFNAME
+          value: "enp1s0f1np1"
+        - name: PYTORCH_CUDA_ALLOC_CONF
+          value: "expandable_segments:True"
+        - name: TILELANG_CLEANUP_TEMP_FILES
+          value: "1"
+        - name: TORCH_CUDA_ARCH_LIST
+          value: "12.1a"
+        - name: TP_SOCKET_IFNAME
+          value: "enp1s0f1np1"
+        - name: VLLM_ALLOW_LONG_MAX_MODEL_LEN
+          value: "1"
+        - name: VLLM_CACHE_ROOT
+          value: "/hf/vllm-cache"
+        - name: VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS
+          value: "0"
+        - name: VLLM_SPARSE_INDEXER_MAX_LOGITS_MB
+          value: "256"
+        - name: VLLM_USE_FLASHINFER_SAMPLER
+          value: "1"
+        command: ["/bin/bash", "-lc"]
+        args:
+        - |
+          set -euo pipefail
+          export PATH="/usr/local/cuda/bin:${PATH:-}"
+          export CUDA_HOME="${CUDA_HOME:-/usr/local/cuda}"
+          export LD_LIBRARY_PATH="/usr/local/cuda/lib64:${LD_LIBRARY_PATH:-}"
+          # --node-rank comes from ${NODE_RANK}, NEVER a literal: these two Deployments
+          # share one args block, and hardcoding it gave BOTH pods --node-rank 0 while
+          # their env said 0 and 1. Two rank-0s never meet in the distributed store, so
+          # the pair wedged with NO error -- both Running, head 0/1, GPU 0% on both
+          # nodes, logs stopping dead after "world_size=2 rank=0". Anemll's compose
+          # passes ${NODE_RANK} for this reason.
+          exec vllm serve \
+          deepseek-ai/DeepSeek-V4-Flash-0731 \
+          --served-model-name deepseek-v4-flash \
+          --host 0.0.0.0 \
+          --port 8000 \
+          --trust-remote-code \
+          --tensor-parallel-size 2 \
+          --pipeline-parallel-size 1 \
+          --kv-cache-dtype fp8 \
+          --block-size 256 \
+          --max-model-len 131072 \
+          --max-num-seqs 2 \
+          --max-num-batched-tokens 8192 \
+          --max-cudagraph-capture-size 12 \
+          --gpu-memory-utilization 0.72 \
+          --enable-prefix-caching \
+          --async-scheduling \
+          --enable-chunked-prefill \
+          --speculative-config '{"method":"dspark","num_speculative_tokens":5,"draft_sample_method":"probabilistic"}' \
+          --tokenizer-mode deepseek_v4 \
+          --distributed-executor-backend mp \
+          --moe-backend b12x \
+          --tool-call-parser deepseek_v4 \
+          --enable-auto-tool-choice \
+          --reasoning-parser deepseek_v4 \
+          --reasoning-config '{"reasoning_parser":"deepseek_v4","reasoning_start_str":"<think>","reasoning_end_str":"</think>"}' \
+          --default-chat-template-kwargs '{"thinking":true}' \
+          --override-generation-config '{"max_new_tokens": 32768}' \
+          --generation-config vllm \
+          --enable-flashinfer-autotune \
+          --nnodes 2 \
+          --node-rank ${NODE_RANK} \
+          --master-addr 192.168.200.12 \
+          --master-port 25000 \
+          --jit-monitor-mode warn \
+          --headless
+        resources:
+          requests:
+            cpu: 8
+            # Scheduler accounting only -- cgroups do not see CUDA allocations on
+            # unified memory. ~79 GiB weights + KV.
+            # Whole node: 112256Mi allocatable - 736Mi DaemonSets leaves ~0.9Gi, too
+            # small for any notebook or job. Whatever fits beside a model takes memory
+            # the model needs, because cgroups never see its CUDA allocations.
+            memory: 108Gi
+            # All 8 slices: how we tell the scheduler to put nothing else on this GPU.
+            nvidia.com/gpu: 8
+          limits:
+            cpu: 16
+            memory: 108Gi
+            nvidia.com/gpu: 8
+        securityContext:
+          capabilities:
+            add: ["IPC_LOCK", "SYS_PTRACE"]
+        volumeMounts:
+        - name: hf-cache
+          mountPath: /hf
+        - name: dshm
+          mountPath: /dev/shm
+        - name: infiniband
+          mountPath: /dev/infiniband
+        - name: pagecache-drop
+          mountPath: /opt/pagecache-drop
+          readOnly: true
+      volumes:
+      - name: pagecache-drop
+        configMap:
+          name: vllm-pagecache-drop
+      - name: hf-cache
+        hostPath:
+          path: /home/cboettig/.cache/huggingface
+          type: Directory
+      - name: dshm
+        emptyDir:
+          medium: Memory
+          # Anemll run --shm-size 64g. Allocation is lazy, so this is a ceiling.
+          sizeLimit: 64Gi
+      - name: infiniband
+        hostPath:
+          path: /dev/infiniband
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: deepseek-v4-mainline-head
+  namespace: vllm
+  labels:
+    k8s-app: vllm-nimbus2-mainline
+spec:
+  replicas: 0
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: deepseek-v4-mainline-head
+  template:
+    metadata:
+      labels:
+        app: deepseek-v4-mainline-head
+    spec:
+      priorityClassName: llm-serving   # evicts GB10 notebooks (priorityclass.yaml)
+      # Pinned by hostname, not by a cache label: a TP rank's identity is its NODE
+      # (--node-rank and the fabric address are both fixed), so this genuinely is
+      # placement by machine rather than by where the weights happen to live.
+      nodeSelector:
+        kubernetes.io/hostname: nimbus2
+      tolerations:
+      - key: dedicated
+        operator: Equal
+        value: gb10
+        effect: NoSchedule
+      runtimeClassName: nvidia
+      # hostNetwork: the TP ranks talk over the CX-7 fabric addresses directly
+      # (192.168.200.x), which pod networking does not carry.
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      hostAliases:
+      - ip: 192.168.200.12
+        hostnames: ["nimbus2"]
+      - ip: 192.168.200.13
+        hostnames: ["nimbus4"]
+      containers:
+      - name: vllm
+        image: vllm/vllm-openai:v0.35.0@sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8000
+          name: http
+        env:
+        # Page-cache drop while loading (vllm-pagecache-drop.yaml). A plain watched start on
+        # 2026-11-21 swapped on nimbus4 (16K pages/min) as the checkpoint streamed through
+        # page cache on top of the model's own allocation.
+        - {name: PYTHONPATH, value: /opt/pagecache-drop}
+        - name: VLLM_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: vllm-api-key
+              key: api-key
+        - name: NODE_RANK
+          value: "0"
+        - name: VLLM_HOST_IP
+          value: "192.168.200.12"
+        - name: B12X_W4A16_TC_DECODE
+          value: "0"
+        - name: DG_JIT_NVCC_COMPILER
+          value: "/usr/local/cuda/bin/nvcc"
+        - name: DG_JIT_USE_NVRTC
+          value: "0"
+        - name: DSPARK_SLOT_CLAMP
+          value: "1"
+        - name: FLASHINFER_CUDA_ARCH_LIST
+          value: "12.1a"
+        - name: FLASHINFER_DISABLE_VERSION_CHECK
+          value: "1"
+        - name: FLASHINFER_WORKSPACE_BASE
+          value: "/hf/flashinfer"
+        - name: GLOO_SOCKET_IFNAME
+          value: "enp1s0f1np1"
+        - name: HF_HOME
+          value: "/hf"
+        - name: HF_HUB_DISABLE_XET
+          value: "1"
+        - name: HF_HUB_OFFLINE
+          value: "1"
+        - name: MASTER_ADDR
+          value: "192.168.200.12"
+        - name: MASTER_PORT
+          value: "25000"
+        - name: NCCL_CROSS_NIC
+          value: "1"
+        - name: NCCL_CUMEM_ENABLE
+          value: "0"
+        - name: NCCL_DEBUG
+          value: "WARN"
+        - name: NCCL_IB_ADDR_FAMILY
+          value: "AF_INET"
+        - name: NCCL_IB_DISABLE
+          value: "0"
+        - name: NCCL_IB_GID_INDEX
+          value: "3"
+        - name: NCCL_IB_HCA
+          value: "rocep1s0f1,roceP2p1s0f1"
+        - name: NCCL_IB_ROCE_VERSION_NUM
+          value: "2"
+        - name: NCCL_IGNORE_CPU_AFFINITY
+          value: "1"
+        - name: NCCL_NET
+          value: "IB"
+        - name: NCCL_NVLS_ENABLE
+          value: "0"
+        - name: NCCL_SOCKET_IFNAME
+          value: "enp1s0f1np1"
+        - name: PYTORCH_CUDA_ALLOC_CONF
+          value: "expandable_segments:True"
+        - name: TILELANG_CLEANUP_TEMP_FILES
+          value: "1"
+        - name: TORCH_CUDA_ARCH_LIST
+          value: "12.1a"
+        - name: TP_SOCKET_IFNAME
+          value: "enp1s0f1np1"
+        - name: VLLM_ALLOW_LONG_MAX_MODEL_LEN
+          value: "1"
+        - name: VLLM_CACHE_ROOT
+          value: "/hf/vllm-cache"
+        - name: VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS
+          value: "0"
+        - name: VLLM_SPARSE_INDEXER_MAX_LOGITS_MB
+          value: "256"
+        - name: VLLM_USE_FLASHINFER_SAMPLER
+          value: "1"
+        command: ["/bin/bash", "-lc"]
+        args:
+        - |
+          set -euo pipefail
+          export PATH="/usr/local/cuda/bin:${PATH:-}"
+          export CUDA_HOME="${CUDA_HOME:-/usr/local/cuda}"
+          export LD_LIBRARY_PATH="/usr/local/cuda/lib64:${LD_LIBRARY_PATH:-}"
+          # --node-rank comes from ${NODE_RANK}, NEVER a literal: these two Deployments
+          # share one args block, and hardcoding it gave BOTH pods --node-rank 0 while
+          # their env said 0 and 1. Two rank-0s never meet in the distributed store, so
+          # the pair wedged with NO error -- both Running, head 0/1, GPU 0% on both
+          # nodes, logs stopping dead after "world_size=2 rank=0". Anemll's compose
+          # passes ${NODE_RANK} for this reason.
+          exec vllm serve \
+          deepseek-ai/DeepSeek-V4-Flash-0731 \
+          --served-model-name deepseek-v4-flash \
+          --host 0.0.0.0 \
+          --port 8000 \
+          --trust-remote-code \
+          --tensor-parallel-size 2 \
+          --pipeline-parallel-size 1 \
+          --kv-cache-dtype fp8 \
+          --block-size 256 \
+          --max-model-len 131072 \
+          --max-num-seqs 2 \
+          --max-num-batched-tokens 8192 \
+          --max-cudagraph-capture-size 12 \
+          --gpu-memory-utilization 0.72 \
+          --enable-prefix-caching \
+          --async-scheduling \
+          --enable-chunked-prefill \
+          --speculative-config '{"method":"dspark","num_speculative_tokens":5,"draft_sample_method":"probabilistic"}' \
+          --tokenizer-mode deepseek_v4 \
+          --distributed-executor-backend mp \
+          --moe-backend b12x \
+          --tool-call-parser deepseek_v4 \
+          --enable-auto-tool-choice \
+          --reasoning-parser deepseek_v4 \
+          --reasoning-config '{"reasoning_parser":"deepseek_v4","reasoning_start_str":"<think>","reasoning_end_str":"</think>"}' \
+          --default-chat-template-kwargs '{"thinking":true}' \
+          --override-generation-config '{"max_new_tokens": 32768}' \
+          --generation-config vllm \
+          --enable-flashinfer-autotune \
+          --nnodes 2 \
+          --node-rank ${NODE_RANK} \
+          --master-addr 192.168.200.12 \
+          --master-port 25000 \
+          --jit-monitor-mode warn
+        resources:
+          requests:
+            cpu: 8
+            # Scheduler accounting only -- cgroups do not see CUDA allocations on
+            # unified memory. ~79 GiB weights + KV.
+            # Whole node: 112256Mi allocatable - 736Mi DaemonSets leaves ~0.9Gi, too
+            # small for any notebook or job. Whatever fits beside a model takes memory
+            # the model needs, because cgroups never see its CUDA allocations.
+            memory: 108Gi
+            # All 8 slices: how we tell the scheduler to put nothing else on this GPU.
+            nvidia.com/gpu: 8
+          limits:
+            cpu: 16
+            memory: 108Gi
+            nvidia.com/gpu: 8
+        # Readiness only, no liveness: a hang at load leaves the pod NotReady for
+        # debugging instead of crash-looping a 79 GiB load. Cold start measured ~6 min.
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 120
+          periodSeconds: 15
+          failureThreshold: 80
+        securityContext:
+          capabilities:
+            add: ["IPC_LOCK", "SYS_PTRACE"]
+        volumeMounts:
+        - name: hf-cache
+          mountPath: /hf
+        - name: dshm
+          mountPath: /dev/shm
+        - name: infiniband
+          mountPath: /dev/infiniband
+        - name: pagecache-drop
+          mountPath: /opt/pagecache-drop
+          readOnly: true
+      volumes:
+      - name: pagecache-drop
+        configMap:
+          name: vllm-pagecache-drop
+      - name: hf-cache
+        hostPath:
+          path: /home/cboettig/.cache/huggingface
+          type: Directory
+      - name: dshm
+        emptyDir:
+          medium: Memory
+          # Anemll run --shm-size 64g. Allocation is lazy, so this is a ceiling.
+          sizeLimit: 64Gi
+      - name: infiniband
+        hostPath:
+          path: /dev/infiniband
