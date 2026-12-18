@@ -2,7 +2,7 @@
 # Check Dex -> rustfs-s3 STS: GitHub login (device flow) -> Dex ID token ->
 # AssumeRoleWithWebIdentity -> temporary keys, then allow/deny tests. Prints the
 # token's username and groups, never the token or the keys.
-# Needs sts-check-setup.sh first. Tools: curl, jq, aws.
+# Needs users-space.sh first. Tools: curl, jq, aws.
 set -euo pipefail
 DEX=https://dex.carlboettiger.info
 S3=https://s3.carlboettiger.info
@@ -48,14 +48,15 @@ check() {  # check <expect ok|deny> <label> <cmd...>
 }
 A=(aws --endpoint-url "$S3" s3api)
 echo hi > "$T/f"
-check ok   "put own prefix   sts-test/users/$U/check.txt" "${A[@]}" put-object --bucket sts-test --key "users/$U/check.txt" --body "$T/f"
-check ok   "get own object"                                "${A[@]}" get-object --bucket sts-test --key "users/$U/check.txt" "$T/out"
-check ok   "list own prefix"                               "${A[@]}" list-objects-v2 --bucket sts-test --prefix "users/$U/"
-check deny "put other user's prefix"                       "${A[@]}" put-object --bucket sts-test --key "users/not-$U/x.txt" --body "$T/f"
-check deny "list whole sts-test"                           "${A[@]}" list-objects-v2 --bucket sts-test
-check deny "list private-cboettig"                         "${A[@]}" list-objects-v2 --bucket private-cboettig --max-items 1
-check deny "put to public-dem"                             "${A[@]}" put-object --bucket public-dem --key sts-check.txt --body "$T/f"
-check ok   "delete own object"                             "${A[@]}" delete-object --bucket sts-test --key "users/$U/check.txt"
+check ok   "put own folder   users/$U/check.txt"   "${A[@]}" put-object --bucket users --key "$U/check.txt" --body "$T/f"
+check ok   "get own object"                         "${A[@]}" get-object --bucket users --key "$U/check.txt" "$T/out"
+check ok   "list own folder"                        "${A[@]}" list-objects-v2 --bucket users --prefix "$U/"
+check deny "put other user's folder"                "${A[@]}" put-object --bucket users --key "not-$U/x.txt" --body "$T/f"
+check deny "list whole users bucket"                "${A[@]}" list-objects-v2 --bucket users
+check deny "create a bucket"                        "${A[@]}" create-bucket --bucket "users-$U-check"
+check deny "list private-cboettig"                  "${A[@]}" list-objects-v2 --bucket private-cboettig --max-items 1
+check deny "put to public-dem"                      "${A[@]}" put-object --bucket public-dem --key sts-check.txt --body "$T/f"
+check ok   "delete own object"                      "${A[@]}" delete-object --bucket users --key "$U/check.txt"
 # A tampered token must be refused.
 sed 's/\(.*\)\(.....\)$/\1AAAAA/' "$T/id" > "$T/bad"
 if sts "$T/bad" | grep -q '<AccessKeyId>'; then echo "FAIL tampered token accepted"; fail=$((fail+1)); else echo "PASS deny  tampered token refused"; pass=$((pass+1)); fi

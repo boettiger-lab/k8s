@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # A cirrus Armada user's own RustFS bucket and key (cluster-ops#156).
 #
-#   ./user-storage.sh add QUEUE      # bucket, user, policy, Secret; re-runnable
+#   ./user-storage.sh add QUEUE [LOGIN]   # bucket, user, policy, Secret; re-runnable
 #   ./user-storage.sh rotate QUEUE   # new key, Secret updated
 #   ./user-storage.sh remove QUEUE   # user, policy, Secret; bucket and data kept
 #
@@ -11,6 +11,14 @@
 # The key can list, read, write and delete objects in that one bucket and nothing
 # else: no other bucket, no bucket create or delete, no listing of all buckets.
 # Projects are prefixes inside the bucket (armada-QUEUE/PROJECT/...).
+#
+# The key can also read and write the user's personal folder users/LOGIN/ in bucket
+# `users`, which notebooks reach with temporary keys from a Dex login
+# (platform/rustfs/users-space.sh). That folder is how an agent in a notebook hands
+# data to the Armada jobs it dispatches, and gets results back. LOGIN is the GitHub
+# login with its exact capitals, because that is what the notebook's policy uses.
+# add-user.sh passes it; it is kept as an annotation on the Secret, so a re-run
+# without LOGIN reuses it, and it defaults to QUEUE.
 #
 # Jobs use it with envFrom on the Secret. It carries the key pair plus the endpoint
 # and an rclone remote named `rustfs`, so `rclone copy out rustfs:armada-QUEUE/x/`
@@ -26,6 +34,9 @@ CMD=${1:-}; NAME=${2:-}
   || { echo "usage: $0 add|rotate|remove QUEUE   (QUEUE: lowercase letters, digits, -)"; exit 1; }
 BUCKET=armada-$NAME RUSER=armada-$NAME POLICY=armada-$NAME-readwrite
 NS=armada-jobs SECRET=rustfs-armada-$NAME
+LOGIN=${3:-$(kubectl -n "$NS" get secret "$SECRET" -o jsonpath='{.metadata.annotations.boettiger-lab/github-login}' 2>/dev/null || true)}
+LOGIN=${LOGIN:-$NAME}
+[[ "$LOGIN" =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,38}$ ]] || { echo "bad GitHub login: $LOGIN"; exit 1; }
 ENDPOINT=http://rustfs-s3.rustfs.svc:9000
 
 rc_pod() {   # stdin = shell script run inside the rc pod, alias `s` = root
@@ -51,6 +62,7 @@ write_secret() {   # $1 = secret key
     --from-literal=RCLONE_CONFIG_RUSTFS_FORCE_PATH_STYLE=true \
     --from-literal=RCLONE_S3_NO_CHECK_BUCKET=true \
     | kubectl label --local -f - -o yaml boettiger-lab/armada-queue="$NAME" \
+    | kubectl annotate --local -f - -o yaml boettiger-lab/github-login="$LOGIN" \
     | kubectl apply -f -
 }
 
@@ -92,7 +104,12 @@ cat > /tmp/p.json <<'JSON'
  {"Effect":"Allow","Action":["s3:ListBucket","s3:ListBucketMultipartUploads","s3:GetBucketLocation"],
   "Resource":["arn:aws:s3:::$BUCKET"]},
  {"Effect":"Allow","Action":["s3:GetObject","s3:PutObject","s3:DeleteObject","s3:AbortMultipartUpload","s3:ListMultipartUploadParts"],
-  "Resource":["arn:aws:s3:::$BUCKET/*"]}]}
+  "Resource":["arn:aws:s3:::$BUCKET/*"]},
+ {"Effect":"Allow","Action":["s3:GetBucketLocation"],"Resource":["arn:aws:s3:::users"]},
+ {"Effect":"Allow","Action":["s3:ListBucket","s3:ListBucketMultipartUploads"],"Resource":["arn:aws:s3:::users"],
+  "Condition":{"StringLike":{"s3:prefix":["$LOGIN/","$LOGIN/*"]}}},
+ {"Effect":"Allow","Action":["s3:GetObject","s3:PutObject","s3:DeleteObject","s3:AbortMultipartUpload","s3:ListMultipartUploadParts"],
+  "Resource":["arn:aws:s3:::users/$LOGIN/*"]}]}
 JSON
 rc admin policy create s $POLICY /tmp/p.json 2>&1 | tail -1
 if rc admin user info s $RUSER >/dev/null 2>&1; then
@@ -110,7 +127,9 @@ grep -q BUCKET-OK <<<"$RESULT" && grep -q USER-OK <<<"$RESULT" \
   || { echo "FAILED: $BUCKET or $RUSER not set up (see above)"; exit 1; }
 if grep -q USER-CREATED <<<"$RESULT"; then
   write_secret "$KEY"
+elif [ "$NEWUSER" = no ]; then
+  kubectl -n "$NS" annotate secret "$SECRET" --overwrite boettiger-lab/github-login="$LOGIN" >/dev/null
 elif [ "$NEWUSER" = yes ]; then
   echo "FAILED: $RUSER exists but Secret $SECRET does not; run: $0 rotate $NAME"; exit 1
 fi
-echo "Ready: bucket $BUCKET, Secret $SECRET in $NS."
+echo "Ready: bucket $BUCKET and folder users/$LOGIN/, Secret $SECRET in $NS."

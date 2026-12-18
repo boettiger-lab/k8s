@@ -60,5 +60,5 @@ else
 fi
 
 if [ -z "$DRY" ]; then
-  "$(dirname "$0")/user-storage.sh" add "$QUEUE"
+  "$(dirname "$0")/user-storage.sh" add "$QUEUE" "$LOGIN"
 fi
