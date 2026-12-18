@@ -87,6 +87,15 @@ The login still succeeds and is saved, and re-running the command works. The hel
 You log in again only after 7 days unused or 30 days total (`platform/dex/values.yaml`).
 `armada-dex-token --logout` deletes the cache.
 
+**One login per client.** Dex keeps one refresh token per user per client, and a
+new login replaces it. Notebooks log in as the client `armadactl-jupyter` (the hub
+sets `ARMADA_DEX_CLIENT_ID`), and every other machine as `armadactl`. So a notebook
+and a laptop stay logged in side by side, but logging in on a second laptop or host
+signs out the first. armada-server accepts both clients: `armadactl` lists
+`armadactl-jupyter` in `trustedPeers` (`platform/dex/values.yaml`), and the helper
+asks Dex to put `armadactl` in the token's audience. Either way you are the same
+user, with the same queue.
+
 Why not armadactl's own `openIdDeviceAuth` + `cacheRefreshToken`? That caches in the
 OS keyring (Secret Service), which is locked or absent on headless machines (SSH
 sessions, JupyterHub containers). There the save fails silently and *every*
