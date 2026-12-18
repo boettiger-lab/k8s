@@ -157,6 +157,8 @@ def device_login():
         err = tok.get("error")
         if err == "slow_down":
             interval += 5
+        elif err == "expired_token":
+            break
         elif err != "authorization_pending":
             fail(f"login failed: {err}")
     fail("login link expired; run `s3-dex-creds login` again")
