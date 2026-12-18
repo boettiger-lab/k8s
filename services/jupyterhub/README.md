@@ -111,8 +111,10 @@ token and writes one provider per serving endpoint to `/tmp/lab-llm/config.json`
 `OPENCODE_CONFIG` and `KILO_CONFIG` point both tools at that file. Both merge its
 providers with the user's own config; the file sets no `model`, so the user's chosen
 model and their own providers are untouched. The key is `{env:JUPYTERHUB_API_TOKEN}`,
-so no secret is written to disk. A model swapped in later appears on the next server
-start. Endpoint list: `LAB_LLM_ENDPOINTS` (default `nimbus nimbus2 nimbus3`).
+so no secret is written to disk. Each model's context size is the one its server
+reports (`max_model_len` from vLLM, `meta.n_ctx` from basalt), and each is marked as a
+reasoning model so both tools offer their effort setting. A model swapped in later
+appears on the next server start. Endpoint list: `LAB_LLM_ENDPOINTS` (default `nimbus nimbus2 nimbus3`).
 
 #### CPU thread defaults (BLAS / OpenMP / PyTorch)
 
