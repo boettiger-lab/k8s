@@ -247,12 +247,12 @@ singleuser:
               display_name: Default CPU environment
               description: General purpose python/R environment 
               kubespawner_override:
-                image:  "ghcr.io/boettiger-lab/k8s:20261217-r305@sha256:0fd668ad80450ad48da01226222907818e71922af69e81e1707d8e992de2c9c6"
+                image:  "ghcr.io/boettiger-lab/k8s:20261218-r306@sha256:880b21c1d201593a48a1b5371494db1015ab2149ec2bab8615a7d9622a38126a"
             02-gpu:
               display_name: RL GPU
               description: CUDA GPU environment, with RL
               kubespawner_override:
-                image: "ghcr.io/boettiger-lab/k8s-gpu:20261217-r196@sha256:4b8c8ad1bfbdcf4ecf460bc45dd0aa51be6c50fdbffb9f49cd2614999630184a"
+                image: "ghcr.io/boettiger-lab/k8s-gpu:20261218-r197@sha256:ad3c0d9c007a40e05c84267bc832df5a1c9095df0d3f20c090aeade15642f943"
                 # Request a real, memory-capped GPU slice (MPS on cirrus).
                 # Without this the pod sees all GPUs unmanaged via the nvidia
                 # runtime, with no VRAM accounting/limit.
