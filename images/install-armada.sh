@@ -97,7 +97,10 @@ echo "    armadactl ${ARMADA_VERSION} installed to /usr/local/bin/armadactl"
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 install -m 0755 "${SRC}/armada-dex-token" /usr/local/bin/armada-dex-token
 install -m 0755 "${SRC}/armada-config-merge" /usr/local/bin/armada-config-merge
-echo "    armada-dex-token, armada-config-merge installed to /usr/local/bin"
+# s3-dex-creds: temporary rustfs-s3 keys for s3://users/<login>/, the folder
+# Armada jobs on the user's queue also reach (same Dex login, client rustfs-s3).
+install -m 0755 "${SRC}/s3-dex-creds" /usr/local/bin/s3-dex-creds
+echo "    armada-dex-token, armada-config-merge, s3-dex-creds installed to /usr/local/bin"
 
 # --------------------------------------------------------------------------
 # Ship a default NRP config
