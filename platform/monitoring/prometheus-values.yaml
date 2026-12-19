@@ -524,6 +524,21 @@ serverFiles:
             expr: basalt_request_duration_seconds_sum
           - record: vllm:e2e_request_latency_seconds_count
             expr: basalt_request_duration_seconds_count
+      # TensorFold (the `tensorfold` scrape job) already exports most series under vLLM's
+      # names, but not the two the carbon dashboard divides by: decode speed is generated
+      # tokens / vllm:inter_token_latency_seconds_sum, and requests come from
+      # vllm:request_success_total. TensorFold counts tokens and decode seconds when a
+      # request finishes, so request_decode_time_seconds_sum (its seconds spent decoding,
+      # "under vLLM's name") pairs with generation_tokens_total, and its _count is the
+      # number of finished requests. Scoped to job="tensorfold" because real vLLM also
+      # exports request_decode_time_seconds.
+      - name: tensorfold-as-vllm
+        interval: 30s
+        rules:
+          - record: vllm:inter_token_latency_seconds_sum
+            expr: vllm:request_decode_time_seconds_sum{job="tensorfold"}
+          - record: vllm:request_success_total
+            expr: vllm:request_decode_time_seconds_count{job="tensorfold"}
   alerting_rules.yml:
     groups:
       - name: nodes
