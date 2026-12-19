@@ -27,6 +27,17 @@
 # after dropping caches and clearing any watermark boost (node safety protocol).
 #   kubectl -n vllm scale deploy/tensorfold-1214-r1 --replicas=1
 #   kubectl -n vllm scale deploy/tensorfold-1214-r0 --replicas=1
+#
+# ENDPOINT: rank 0 carries `vllm-endpoint: nimbus2`, like the 0731 head in
+# deepseek-v4-flash-gb10pair.yaml. Run only one of the two on the pair. The served name is
+# deepseek-v41-flash-1214.
+#
+# MEASURED 2026-12-19 (cluster-ops#158), recipe defaults incl. EXPERT_TOPP=0.85 and DSpark drafts:
+#   - Load 402 s. Engine reads weights and Engram through the page cache: free ~5 GiB for a
+#     minute while MemAvailable stayed ~104 GiB. Peak direct reclaim 10,269 pages/min, lowest
+#     free 5.0 GiB (nimbus4). Steady state free 12.5 GiB (nimbus2), ~7.4 GiB (nimbus4).
+#   - bench-decode: 79.0 tok/s mean (code 83.6, math 89.6, json 82.5, prose 63.5, agent 75.6),
+#     61.5 tok/s after a 114,603-token prompt (TTFT 38.2 s). 0731 on the Anemll fork: 58.4.
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -143,7 +154,7 @@ spec:
     matchLabels: {app: tensorfold-1214-r0}
   template:
     metadata:
-      labels: {app: tensorfold-1214-r0}
+      labels: {app: tensorfold-1214-r0, vllm-endpoint: nimbus2}
     spec:
       priorityClassName: llm-serving
       nodeSelector: {kubernetes.io/hostname: nimbus2}
