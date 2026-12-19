@@ -1,7 +1,6 @@
-# Qwen4-35B-A3B on the Basalt engine, on nimbus (back from nimbus3 2026-12-09, replacing
-# basalt-flashnext-nimbus.yaml, to free nimbus3 for hardening; nimbus3 2026-12-07..09, where it
-# replaced basalt-inkling2-nimbus3.yaml).
-# First an engine comparison against vLLM (qwen4-35b-a3b-nimbus.yaml), cluster-ops#124.
+# Qwen4-35B-A3B on one GB10, nimbus, on the Basalt engine.
+# Replaced the vLLM recipe (NVFP4, MTP k=3: 48.9 tok/s decode) after the engine comparison in
+# cluster-ops#124; it is `git show 124de2f:services/vllm/qwen4-35b-a3b-nimbus.yaml`.
 # Not a vLLM Deployment, but it serves the vLLM endpoint convention (`vllm-endpoint:
 # nimbus`, model id `qwen4-35b-a3b`, the vllm-api-key secret): one nimbus model at a time.
 #
@@ -11,7 +10,7 @@
 # as speed here.
 #
 # The engine and pack come from build-basalt-qwen4-nimbus.yaml: Basalt v0.7.0 @ bf55f01d,
-# built for sm_121 (src/bf55f01d0fca, the tree basalt-flashnext-nimbus.yaml also runs), and the
+# built for sm_121 (src/bf55f01d0fca, the tree Flash-Next also runs on nimbus), and the
 # published pack jesdga/Qwen4-35B-A3B-Basalt @ 6c7102b. On nimbus3 the same build sits in
 # src/bf55f01d0fca-qwen4 (build-basalt-qwen4-nimbus3.yaml). They live on the node's hostPath, so the Deployment runs them from the same CUDA image the build used.
 #

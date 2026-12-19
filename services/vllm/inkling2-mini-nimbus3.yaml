@@ -1,7 +1,11 @@
-# Inkling-2-Mini on the Basalt engine, on nimbus3 -- an engine comparison against vLLM
-# (inkling2-mini-nimbus3.yaml), cluster-ops#125. Same endpoint (`vllm-endpoint: nimbus3`,
-# model id `inkling-2-mini`, vllm-api-key), so exactly one of the two may be at 1. What Basalt
-# is, and the hostPath build: basalt-qwen4-nimbus3.yaml and build-basalt-inkling2-nimbus3.yaml.
+# Inkling-2-Mini (Thinking Machines; 26.4B total / 3.4B active, NVFP4 experts + MXFP8 tail) on
+# one GB10, nimbus3, on the Basalt engine. Endpoint vllm-nimbus3 (`vllm-endpoint: nimbus3`, model
+# id `inkling-2-mini`, vllm-api-key): one nimbus3 model at 1 at a time. What Basalt is, and the
+# hostPath build: qwen4-35b-a3b-nimbus.yaml and build-basalt-inkling2-nimbus3.yaml.
+#
+# Replaced the vLLM recipe (DSpark k=7: 48.8 tok/s decode, glen numeric 43/46 at 94 s/cell) after
+# the engine comparison in cluster-ops#125. That recipe and its template-effort variant are
+#   `git show 124de2f:services/vllm/inkling2-mini-nimbus3.yaml` (and -template-effort-nimbus3.yaml).
 #
 # Settings match the vLLM Deployment: fp8 KV, 262K context, one request at a time, reasoning
 # effort `medium` as the server default, DSpark drafting (Basalt's default window of 8; vLLM k=7).
@@ -20,7 +24,7 @@
 #
 # First deployment (2026-12-04): PR #1263 @ b26f3a34, pack converted here from
 #   thinkingmachines/Inkling-2-Mini @ b85c3cfa (sha256 c33a3870..., same MX8 form).
-# Measured 2026-12-04, first build, nimbus3 (same scripts as vLLM's numbers in inkling2-mini-nimbus3.yaml):
+# Measured 2026-12-04, first build, nimbus3 (same scripts as the vLLM recipe's numbers):
 #   load 4.0 s: 16.0 GiB on the GPU + 1.0 GiB RAM (vLLM: ~7 min incl. image pull).
 #   decode (bench-decode.py, single stream): mean 66.2 tok/s (code 70.3, math 80.9, json 71.2,
 #   prose 51.7, agent 56.7); vLLM 48.8 -> 1.36x. After a 132K-token prompt 37.1 tok/s (vLLM 28.1),

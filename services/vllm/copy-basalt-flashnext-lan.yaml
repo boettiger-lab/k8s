@@ -1,6 +1,6 @@
 # Copy Basalt's Qwen3.8-Flash-Next pack (packs/jesdga-flashnext-ba4f945, 122.6 GiB) from nimbus
 # to nimbus3 over the 10G office LAN instead of downloading it again over the 1G campus uplink,
-# for basalt-flashnext-nimbus3.yaml. Same pattern as copy-glm53-flash-lan.yaml: a read-only
+# for qwen38-flashnext-nimbus3.yaml. Same pattern as copy-glm53-flash-lan.yaml: a read-only
 # rsync daemon on the source's LAN address (hostNetwork, port 8730, which node-port-guard admits
 # from cluster sources) that admits only the destination, and a Job on the destination that
 # pulls the directory and checks the pack's sha256 (fetch-basalt-flashnext-nimbus.yaml's).

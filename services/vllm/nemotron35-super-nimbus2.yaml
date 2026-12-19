@@ -14,13 +14,17 @@
 #   KV pool 1,631,538 tokens (8.95 GiB) at --max-model-len 1048576. MemAvailable
 #   ~10 GiB idle, low of 4.99 GiB during a 1M-token request -- below the watchdog's
 #   8 GiB watch line, but it only acts under 1.5 GiB with reclaim distress
-#   decode ~33 tok/s essay prose, 35-44 code, 38-46 on bench-flashnext-nimbus.py;
+#   decode ~33 tok/s essay prose, 35-44 code, 38-46 on the Flash-Next bench script;
 #   flat with context (38.9 tok/s at 998k tokens)
 #   cold prefill ~3,100 tok/s at 16-32k, 2,565 at 128k, 1,394 at 512k, 891 at 1M
 #   warm prefix at 128k: 50 s -> 3 s
 #   needle at 60% depth: found at 256k, 512k and 998k
 # vs Qwen3.8-Flash-Next on nimbus: ~1.8x prefill, ~1.6x decode. vs the DeepSeek
 # TP2 pair (two boxes): ~0.7x prose decode, ~0.6x code.
+# On nimbus3 (while nimbus2 is half of a TP2 pair) it needs --gpu-memory-utilization 0.70,
+# --max-model-len 262144, the pre-load steps and vm.watermark_boost_factor=0, and still loads
+# tightly (min free 4.9 GiB vs a 4.4 GiB low watermark). That variant is
+#   `git show 124de2f:services/vllm/nemotron35-super-nimbus3.yaml`.
 apiVersion: apps/v1
 kind: Deployment
 metadata:

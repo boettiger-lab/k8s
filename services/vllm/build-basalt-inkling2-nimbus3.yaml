@@ -1,4 +1,4 @@
-# Build Basalt on nimbus3 and fetch its Inkling-2-Mini pack, for basalt-inkling2-nimbus3.yaml
+# Build Basalt on nimbus3 and fetch its Inkling-2-Mini pack, for inkling2-mini-nimbus3.yaml
 # (cluster-ops#125). Same pattern as build-basalt-qwen4-nimbus.yaml (its header explains the
 # hostPath layout).
 #

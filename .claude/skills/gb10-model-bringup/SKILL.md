@@ -95,7 +95,7 @@ gb10-fleet-onboarding.md, one node first. Get Carl's OK on the protocol.
 ## 4. Manifest
 
 Copy the closest existing manifest in `services/vllm/` (single box:
-`nemotron-lightning-nimbus.yaml` or `qwen36-35b-a3b-nimbus.yaml`; pair:
+`nemotron35-super-nimbus2.yaml` for vLLM, `qwen4-35b-a3b-nimbus.yaml` for Basalt; pair:
 `deepseek-v4-flash-gb10pair.yaml`). Keep its conventions:
 
 - `strategy: Recreate`, `priorityClassName: llm-serving`, the `dedicated=gb10` toleration,

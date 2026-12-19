@@ -5,8 +5,7 @@
 # Pass a model manifest to pick which one; defaults to the current cirrus model.
 #
 #   ./up.sh                              # cirrus: speech-to-text (parakeet + whisper)
-#   ./up.sh qwen38-flashnext-nimbus.yaml # nimbus: Qwen3.8-Flash-Next (NVFP4)
-#   ./up.sh qwen38-nimbus.yaml           # nimbus: Qwen3.8-27B (NVFP4), the rollback
+#   ./up.sh qwen4-35b-a3b-nimbus.yaml    # nimbus: Qwen4-35B-A3B (Basalt)
 #   ./up.sh deepseek-v4-flash-gb10pair.yaml # nimbus2+4: DeepSeek-V4-Flash TP2 (mind start order)
 #   ./up.sh qwen3-8-cirrus.yaml          # cirrus: Qwen3.8-27B -- see the note below
 #   ./up.sh gemma4-cirrus.yaml           # cirrus: Gemma 4

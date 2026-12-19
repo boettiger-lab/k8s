@@ -91,5 +91,5 @@ spec:
             memory: 16Gi
             # One of nimbus's 8 time-slices of the single GB10. A slice is a
             # co-tenancy slot, not a memory cap -- see nvidia/README.md. Budget
-            # it against vLLM's 6 slices in services/vllm/qwen38-nimbus.yaml.
+            # it against vLLM's 6 slices in 124de2f:services/vllm/qwen38-nimbus.yaml.
             nvidia.com/gpu: 1

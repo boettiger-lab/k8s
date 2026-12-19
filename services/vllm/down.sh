@@ -2,7 +2,7 @@
 # Tear down a model, leaving the endpoints (Service/Ingress/cert) in place.
 #
 #   ./down.sh                      # the current cirrus workload (speech-to-text)
-#   ./down.sh qwen38-nimbus.yaml   # some other manifest from this directory
+#   ./down.sh qwen4-35b-a3b-nimbus.yaml   # some other manifest from this directory
 #   ./down.sh --all                # every model, plus the endpoints themselves
 #
 # The endpoints are deliberately NOT deleted by default: dropping an Ingress makes
