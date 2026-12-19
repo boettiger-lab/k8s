@@ -6,7 +6,7 @@
 #      (copy-dsv41-1214-fabric.yaml moves r1 and the rest to nimbus4);
 #   5. scripts/generate_assets.sh (token map, rope.bin, Triton AOT cubins), unchanged.
 # The recipe's own scripts/config.sh supplies every path and default. A `docker` shim runs
-# each `docker run IMAGE cmd` as `cmd` inside this pod, which IS that image, symlinking the
+# each `docker run IMAGE cmd` as `cmd` inside this pod (with its -e variables), which IS that image, symlinking the
 # container paths the command expects to the host paths it was given. The shim refuses to
 # replace an existing real directory, so it cannot touch the mounted HF cache.
 #
@@ -63,11 +63,12 @@ spec:
           docker() {
             [[ "$1" == run ]] || { echo "docker shim: only 'run' is supported: $*" >&2; return 1; }
             shift
-            local -a maps=()
+            local -a maps=() envs=()
             while (( $# )); do
               case "$1" in
                 --rm|--init) shift ;;
-                --network|--user|--name|-e|--gpus|--entrypoint) shift 2 ;;
+                --network|--user|--name|--gpus|--entrypoint) shift 2 ;;
+                -e) envs+=("$2"); shift 2 ;;
                 -v) maps+=("$2"); shift 2 ;;
                 "$IMAGE") shift; break ;;
                 *) echo "docker shim: unexpected argument $1" >&2; return 1 ;;
@@ -82,7 +83,7 @@ spec:
               fi
               mkdir -p "$(dirname "$c")"; ln -s "$h" "$c"
             done
-            "$@"
+            ( (( ${#envs[@]} )) && export "${envs[@]}"; "$@" )
           }
           export -f docker
           E="$(engram_cache_dir)/snapshots/$(engram_rev)"
