@@ -154,7 +154,14 @@ spec:
     matchLabels: {app: tensorfold-1214-r0}
   template:
     metadata:
-      labels: {app: tensorfold-1214-r0, vllm-endpoint: nimbus2}
+      labels:
+        app: tensorfold-1214-r0
+        vllm-endpoint: nimbus2
+        # Prometheus job `tensorfold` (platform/monitoring/prometheus-values.yaml):
+        # renames tensorfold:* to vllm:* and adds model_name, for the carbon card.
+        metrics-engine: tensorfold
+        metrics-auth: bearer
+        model_name: deepseek-v41-flash-1214
     spec:
       priorityClassName: llm-serving
       nodeSelector: {kubernetes.io/hostname: nimbus2}
