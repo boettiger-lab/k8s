@@ -266,6 +266,10 @@ scrapeConfigs:
         namespaces:
           names: [vllm]
     relabel_configs:
+      # TensorFold pods are scraped, with the same key, by the tensorfold job below.
+      - action: drop
+        source_labels: [__meta_kubernetes_pod_label_metrics_engine]
+        regex: tensorfold
       - action: keep
         source_labels: [__meta_kubernetes_pod_label_metrics_auth, __meta_kubernetes_pod_container_port_name]
         regex: bearer;http
@@ -278,6 +282,46 @@ scrapeConfigs:
       - action: replace
         source_labels: [__meta_kubernetes_pod_node_name]
         target_label: node
+
+  # TensorFold (services/vllm/tensorfold-dsv41-1214-nimbus24.yaml) serves vLLM-shaped
+  # metrics as tensorfold:* with no model_name, so the carbon dashboard, which reads
+  # vllm:* by model_name, would not see it. Pods that opt in with the label
+  # metrics-engine=tensorfold get model_name from their own model_name label and the
+  # vllm: prefix. Their /metrics needs the API key, so they also carry
+  # metrics-auth=bearer, which keeps kubernetes-service-endpoints from scraping them
+  # anonymously; vllm-auth skips them. Both labels can be added to a running pod.
+  tensorfold:
+    enabled: true
+    job_name: tensorfold
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/secrets/vllm/api-key
+    kubernetes_sd_configs:
+      - role: pod
+        namespaces:
+          names: [vllm]
+    relabel_configs:
+      - action: keep
+        source_labels: [__meta_kubernetes_pod_label_metrics_engine, __meta_kubernetes_pod_container_port_name]
+        regex: tensorfold;http
+      - action: replace
+        source_labels: [__meta_kubernetes_pod_label_model_name]
+        target_label: model_name
+      - action: replace
+        source_labels: [__meta_kubernetes_namespace]
+        target_label: namespace
+      - action: replace
+        source_labels: [__meta_kubernetes_pod_name]
+        target_label: pod
+      - action: replace
+        source_labels: [__meta_kubernetes_pod_node_name]
+        target_label: node
+    metric_relabel_configs:
+      - action: replace
+        source_labels: [__name__]
+        regex: tensorfold:(.+)
+        target_label: __name__
+        replacement: vllm:$1
 
   # The chart's kubernetes-service-endpoints job, copied verbatim (Helm replaces
   # lists, it does not merge them) plus ONE rule, the drop marked below. Pods
