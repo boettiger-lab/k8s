@@ -1,5 +1,5 @@
 # Build Basalt (github.com/jesdga95/basalt) on nimbus and fetch its Qwen4-35B-A3B pack, for
-# basalt-qwen4-nimbus.yaml (cluster-ops#124). Basalt is a single-user inference engine for
+# qwen4-35b-a3b-nimbus.yaml (cluster-ops#124). Basalt is a single-user inference engine for
 # Blackwell (sm_120 cards, and sm_121 GB10s).
 #
 # - Basalt v0.7.0 (bf55f01d, 2026-12-05), the first release with Qwen4 (#1242, #1263, #1284).

@@ -37,7 +37,7 @@ node-ip: 128.32.85.239
 # Sanctioned tasks only. Anything meant to run here carries the matching
 # toleration; workloads that must live on one specific box *also* carry a
 # `kubernetes.io/hostname:` nodeSelector:
-#   services/vllm/qwen38-nimbus.yaml, services/mcp/deployment.yaml,
+#   124de2f:services/vllm/qwen38-nimbus.yaml, services/mcp/deployment.yaml,
 #   platform/monitoring/dcgm-exporter-values.yaml, platform/nvidia/nvidia-device-plugin-config.yaml.
 #
 # The taint is FLEET-WIDE (`dedicated=gb10`), not per-host. nimbus2/3/4 are more

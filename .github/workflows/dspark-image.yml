@@ -5,7 +5,7 @@ name: dspark Image (arm64)
 # it runs only on the GB10s.
 #
 # Disk: the base is ~10 GB compressed. ubuntu-24.04-arm measured 109 GB free on
-# 2026-09-09 (see vllm-flashnext-image.yml), so no free-disk-space step.
+# 2026-09-09 (see 124de2f:.github/workflows/vllm-flashnext-image.yml), so no free-disk-space step.
 #
 # Pull requests build the image (running the Dockerfile's pip check gate) without
 # pushing; only main publishes. Bump REVISION on every rebuild, then pin the new digest

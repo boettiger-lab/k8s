@@ -1,9 +1,12 @@
-# Qwen3.8-Flash-Next on the Basalt engine, on nimbus3 since 2026-12-11 (on nimbus 2026-12-07..09,
-# where it was an engine comparison against the vLLM recipe, qwen38-flashnext-nimbus.yaml: 26-30
-# tok/s, glen 207 s/cell; cluster-ops#125). nimbus3 is free until its encrypted-root reinstall
-# (cluster-ops#129); scale this to 0 before that trip. Serves `vllm-endpoint: nimbus3` with the
-# vllm-api-key secret, so exactly one nimbus3 model may be at 1. Model id `qwen3.8`, as the vLLM
-# recipe served it.
+# Qwen3.8-Flash-Next on one GB10, nimbus3, on the Basalt engine. Serves `vllm-endpoint: nimbus3`
+# with the vllm-api-key secret, so exactly one nimbus3 model may be at 1. Model id `qwen3.8`.
+# Scale it to 0 before nimbus3's encrypted-root reinstall (cluster-ops#129).
+#
+# Replaced the vLLM recipe (PLE table mmapped from NVMe: 26-30 tok/s, glen numeric 46/48 at
+# 207 s/cell) after the engine comparison in cluster-ops#125. That recipe, its image build and
+# the README section on it are `git show 124de2f:services/vllm/qwen38-flashnext-nimbus.yaml`,
+# 124de2f:services/vllm/build-flashnext-nimbus.yaml, 124de2f:.github/workflows/vllm-flashnext-image.yml
+# and 124de2f:services/vllm/README.md.
 #
 # Engine: nimbus3's v0.7.0 `qwen4exp` build, src/bf55f01d0fca-qwen4 (build-basalt-qwen4-
 #   nimbus3.yaml; `qwen4exp` covers Flash-Next). nimbus3's src/bf55f01d0fca is Inkling-only.
@@ -24,7 +27,7 @@
 # Measured 2026-12-07 (bench-decode.py, single stream):
 #   decode mean 73.6 tok/s at 66K context (code 68.5, math 86.1, json 81.2, prose 68.9, agent
 #   63.4); 71.2 at 262K. After a 120K prompt 61.1 tok/s (TTFT 41.9 s, ~2.9K tok/s); after a
-#   240K prompt 53.2 (TTFT 117 s). vLLM recipe (qwen38-flashnext-nimbus.yaml, 2026-10-27):
+#   240K prompt 53.2 (TTFT 117 s). vLLM recipe (2026-10-27):
 #   26-30 tok/s flat to 128K, glen numeric 46/48 at 207 s/cell; load ~11 min.
 apiVersion: v1
 kind: ConfigMap
