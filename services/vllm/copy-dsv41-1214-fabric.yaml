@@ -1,0 +1,101 @@
+# Copy what rank 1 needs from nimbus2 to nimbus4 over the CX-7 fabric (192.168.200.12 ->
+# .13), after prepare-tensorfold-dsv41-1214.yaml: the EXL3 2.5 bpw pack (HF cache layout,
+# blobs and snapshot), the rank-1 Engram pack and the runtime assets. Not the raw Engram
+# shards: rank 1 needs only its own pack. Same rsync-daemon pattern as
+# copy-mimo-v26-flash-lan.yaml, but bound to the fabric address.
+#   kubectl apply -f copy-dsv41-1214-fabric.yaml
+#   kubectl -n vllm logs -f job/copy-dsv41-1214-nimbus4
+#   kubectl -n vllm delete -f copy-dsv41-1214-fabric.yaml   # afterwards; stops the daemon
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: copy-dsv41-1214-fabric
+  namespace: vllm
+data:
+  serve.sh: |
+    set -euo pipefail
+    apt-get update -q && apt-get install -y -q --no-install-recommends rsync
+    cat > /tmp/rsyncd.conf <<CONF
+    port = 8731
+    address = 192.168.200.12
+    use chroot = no
+    hosts allow = 192.168.200.13
+    hosts deny = *
+    [hub]
+      path = /hf/hub
+      read only = yes
+    [tf]
+      path = /data
+      read only = yes
+    CONF
+    exec rsync --daemon --no-detach --config=/tmp/rsyncd.conf --log-file=/dev/stdout
+  pull.sh: |
+    set -euo pipefail
+    apt-get update -q && apt-get install -y -q --no-install-recommends rsync
+    S=192.168.200.12
+    M=models--Mia-AiLab--DeepSeek-V4.1-Flash-1214-EXL3-2xRTX-PRO-6000
+    until rsync --port 8731 "$S::hub/" >/dev/null 2>&1; do echo "waiting for $S"; sleep 5; done
+    rsync -a --info=progress2 --port 8731 "$S::hub/$M/" "/hf/hub/$M/"
+    rsync -a --info=progress2 --port 8731 --include='engram-*-r1/***' --include='assets-*/***' --exclude='*' "$S::tf/" /data/
+    find -L "/hf/hub/$M/snapshots" -name '*.safetensors' | wc -l
+    find "/hf/hub/$M/snapshots" -type l ! -exec test -e {} \; -print
+    ls -la /data; du -sh /data/*
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: copy-dsv41-1214-src-nimbus2
+  namespace: vllm
+  labels: {app: copy-dsv41-1214-fabric}
+spec:
+  restartPolicy: Never
+  nodeSelector: {kubernetes.io/hostname: nimbus2}
+  tolerations:
+  - {key: dedicated, operator: Equal, value: gb10, effect: NoSchedule}
+  hostNetwork: true
+  containers:
+  - name: rsyncd
+    image: python:3.12-bookworm
+    command: ["bash", "/scripts/serve.sh"]
+    resources:
+      requests: {cpu: "1", memory: 256Mi}
+      limits: {memory: 8Gi}
+    volumeMounts:
+    - {name: hf, mountPath: /hf, readOnly: true}
+    - {name: data, mountPath: /data, readOnly: true}
+    - {name: scripts, mountPath: /scripts}
+  volumes:
+  - {name: hf, hostPath: {path: /home/cboettig/.cache/huggingface, type: Directory}}
+  - {name: data, hostPath: {path: /home/cboettig/.cache/dsv41-tensorfold, type: Directory}}
+  - {name: scripts, configMap: {name: copy-dsv41-1214-fabric}}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: copy-dsv41-1214-nimbus4
+  namespace: vllm
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      restartPolicy: OnFailure
+      nodeSelector: {kubernetes.io/hostname: nimbus4}
+      tolerations:
+      - {key: dedicated, operator: Equal, value: gb10, effect: NoSchedule}
+      hostNetwork: true
+      containers:
+      - name: pull
+        image: python:3.12-bookworm
+        command: ["bash", "/scripts/pull.sh"]
+        resources:
+          requests: {cpu: "2", memory: 1Gi}
+          # Bounds the page cache this copy can hold on the node.
+          limits: {memory: 16Gi}
+        volumeMounts:
+        - {name: hf, mountPath: /hf}
+        - {name: data, mountPath: /data}
+        - {name: scripts, mountPath: /scripts}
+      volumes:
+      - {name: hf, hostPath: {path: /home/cboettig/.cache/huggingface, type: Directory}}
+      - {name: data, hostPath: {path: /home/cboettig/.cache/dsv41-tensorfold, type: DirectoryOrCreate}}
+      - {name: scripts, configMap: {name: copy-dsv41-1214-fabric}}

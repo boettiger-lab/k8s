@@ -1,0 +1,57 @@
+# Fetch DeepSeek-V4.1-Flash-1214 for the Mia/TensorFold TP2 pair (cluster-ops#158) onto
+# nimbus2; nimbus4 then copies it over the LAN (copy-dsv41-1214-lan.yaml), never a second
+# 1 Gb download.
+#
+#   - Mia-AiLab/DeepSeek-V4.1-Flash-1214-EXL3-2xRTX-PRO-6000 (EXL3 2.5 bpw, 171 GiB, 41
+#     shards, ~86 GiB a rank). Chosen over the 2.9 bpw pack, which leaves about 2.4 GiB free
+#     after warm-up on our nodes (fit table on cluster-ops#158). KL 0.0153 / top-1 96.40%
+#     against the source, vs 0.0101 / 97.13% for 2.9 bpw.
+#   - Engram shards 47 and 48 (2 x 94.6 GiB) of deepseek-ai/DeepSeek-V4.1-Flash-1214 at the
+#     revision the Mia recipe pins (scripts/config.sh ENGRAM_REVISION). The EXL3 pack leaves
+#     them out; tf-dsv41-engram-pack packs them per rank (it also needs the repo's config.json
+#     and model.safetensors.index.json).
+# Both are pinned by commit.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: fetch-dsv41-1214-nimbus2
+  namespace: vllm
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      restartPolicy: OnFailure
+      nodeSelector:
+        kubernetes.io/hostname: nimbus2
+      tolerations:
+      - {key: dedicated, operator: Equal, value: gb10, effect: NoSchedule}
+      containers:
+      - name: fetch
+        image: python:3.12-bookworm
+        env:
+        - {name: HF_HOME, value: /hf}
+        - name: HF_TOKEN
+          valueFrom: {secretKeyRef: {name: huggingface-token, key: token}}
+        command: ["bash", "-c"]
+        args:
+        - |
+          set -euo pipefail
+          pip install -q 'huggingface_hub[cli]==0.36.0'
+          hf download Mia-AiLab/DeepSeek-V4.1-Flash-1214-EXL3-2xRTX-PRO-6000 \
+            --revision 49a6c3634382ef9d707419d9491aefce83f7256e
+          hf download deepseek-ai/DeepSeek-V4.1-Flash-1214 \
+            --revision 1589ebaad349c28fa53ee02584ff0b48c1728522 \
+            model-00047-of-00048.safetensors model-00048-of-00048.safetensors \
+            config.json model.safetensors.index.json
+          M=/hf/hub/models--Mia-AiLab--DeepSeek-V4.1-Flash-1214-EXL3-2xRTX-PRO-6000/snapshots/49a6c3634382ef9d707419d9491aefce83f7256e
+          E=/hf/hub/models--deepseek-ai--DeepSeek-V4.1-Flash-1214/snapshots/1589ebaad349c28fa53ee02584ff0b48c1728522
+          echo "mia shards: $(find -L "$M" -name '*.safetensors' | wc -l)"; du -shL "$M"
+          stat -L -c '%n %s' "$E"/model-0004[78]-of-00048.safetensors
+          echo "broken links:"; find "$M" "$E" -type l ! -exec test -e {} \; -print
+        resources:
+          requests: {cpu: "1", memory: 2Gi}
+          limits: {memory: 8Gi}
+        volumeMounts:
+        - {name: hf, mountPath: /hf}
+      volumes:
+      - {name: hf, hostPath: {path: /home/cboettig/.cache/huggingface, type: Directory}}

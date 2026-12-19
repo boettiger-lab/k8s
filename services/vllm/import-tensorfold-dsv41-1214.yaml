@@ -1,0 +1,70 @@
+# Load the build-tensorfold-dsv41-1214.yaml tarball into containerd on nimbus4 (where it was
+# built) and nimbus2 (fetched from nimbus4 over the CX-7 fabric). Same pattern as the
+# retired 1017 import (git show c643b5c:services/vllm/import-tensorfold-dsv41.yaml).
+# Tarball sha256 from the 2026-12-18 build.
+#   kubectl apply -f import-tensorfold-dsv41-1214.yaml
+#   kubectl -n vllm delete -f import-tensorfold-dsv41-1214.yaml   # afterwards
+apiVersion: v1
+kind: Pod
+metadata: {name: tf1214-tarserver, namespace: vllm, labels: {app: tf1214-tarserver}}
+spec:
+  nodeSelector: {kubernetes.io/hostname: nimbus4}
+  tolerations: [{key: dedicated, operator: Equal, value: gb10, effect: NoSchedule}]
+  hostNetwork: true
+  containers:
+  - name: http
+    image: python:3.12-slim
+    command: ["python", "-m", "http.server", "8732", "--bind", "192.168.200.13", "-d", "/out"]
+    volumeMounts: [{name: out, mountPath: /out, readOnly: true}]
+  volumes: [{name: out, hostPath: {path: /var/lib/tensorfold-build, type: Directory}}]
+---
+apiVersion: batch/v1
+kind: Job
+metadata: {name: tf1214-import-nimbus4, namespace: vllm}
+spec:
+  backoffLimit: 2
+  template:
+    spec:
+      restartPolicy: Never
+      nodeSelector: {kubernetes.io/hostname: nimbus4}
+      tolerations: [{key: dedicated, operator: Equal, value: gb10, effect: NoSchedule}]
+      containers:
+      - name: import
+        image: rancher/k3s:v1.36.4-k3s1
+        command: ["/bin/sh", "-c"]
+        args:
+        - |
+          set -eux
+          echo "6e63221de161f521a1c6f08ad27edf057d930ddb52401fa2c903f10a34e14316  /out/tensorfold-dsv41-1214.tar" | sha256sum -c
+          ctr --address /run/k3s/containerd/containerd.sock -n k8s.io images import /out/tensorfold-dsv41-1214.tar
+          ctr --address /run/k3s/containerd/containerd.sock -n k8s.io images ls name==docker.io/library/tensorfold-dsv41:mia-v1.4.6
+        securityContext: {privileged: true}
+        volumeMounts: [{name: containerd-sock, mountPath: /run/k3s/containerd}, {name: out, mountPath: /out}]
+      volumes: [{name: containerd-sock, hostPath: {path: /run/k3s/containerd, type: Directory}}, {name: out, hostPath: {path: /var/lib/tensorfold-build, type: Directory}}]
+---
+apiVersion: batch/v1
+kind: Job
+metadata: {name: tf1214-import-nimbus2, namespace: vllm}
+spec:
+  backoffLimit: 4
+  template:
+    spec:
+      restartPolicy: Never
+      nodeSelector: {kubernetes.io/hostname: nimbus2}
+      tolerations: [{key: dedicated, operator: Equal, value: gb10, effect: NoSchedule}]
+      hostNetwork: true
+      containers:
+      - name: import
+        image: rancher/k3s:v1.36.4-k3s1
+        command: ["/bin/sh", "-c"]
+        args:
+        - |
+          set -eux
+          until wget -q -O /tmp/i.tar http://192.168.200.13:8732/tensorfold-dsv41-1214.tar; do sleep 5; done
+          echo "6e63221de161f521a1c6f08ad27edf057d930ddb52401fa2c903f10a34e14316  /tmp/i.tar" | sha256sum -c
+          ctr --address /run/k3s/containerd/containerd.sock -n k8s.io images import /tmp/i.tar
+          rm /tmp/i.tar
+          ctr --address /run/k3s/containerd/containerd.sock -n k8s.io images ls name==docker.io/library/tensorfold-dsv41:mia-v1.4.6
+        securityContext: {privileged: true}
+        volumeMounts: [{name: tmp, mountPath: /tmp}, {name: containerd-sock, mountPath: /run/k3s/containerd}]
+      volumes: [{name: tmp, hostPath: {path: /var/lib/tensorfold-import, type: DirectoryOrCreate}}, {name: containerd-sock, hostPath: {path: /run/k3s/containerd, type: Directory}}]
