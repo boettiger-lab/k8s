@@ -63,6 +63,15 @@ data:
         "display_name": "Nemotron 3.5 Super NVFP4 · LiLiCorr k=3 · vLLM 0.32",
         "description": "120B-A12B hybrid Mamba MoE on one GB10, LiLiCorr speculative decoding (k=3), 1M context"
       },
+      "deepseek-v41-flash-1214@nimbus2": {
+        "display_name": "DeepSeek-V4.1-Flash-1214 EXL3 2.5 bpw · DSpark · TensorFold · TP2",
+        "power_hosts": [
+          "nimbus2",
+          "nimbus4"
+        ],
+        "gpu_count": 2,
+        "description": "EXL3 2.5 bpw weights with Engram tables on the TensorFold engine (Mia recipe v1.4.6), DSpark speculative decoding, tensor-parallel across two GB10s over RoCE, 1M context"
+      },
       "deepseek-v4-flash@nimbus2": {
         "display_name": "DeepSeek-V4-Flash (DSpark, then 0731)",
         "power_hosts": [
@@ -210,7 +219,7 @@ spec:
         app: carbon-api
       annotations:
         # Roll the pod when the config changes -- it is read once at start.
-        checksum/config: "2026-12-08-mimo-nimbus2"
+        checksum/config: "2026-12-19-deepseek-v41-1214"
     spec:
       securityContext:
         runAsNonRoot: true
