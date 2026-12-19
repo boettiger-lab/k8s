@@ -1,0 +1,119 @@
+# Prepare step for the DeepSeek-V4.1-Flash-1214 TensorFold pair (cluster-ops#158), run on
+# nimbus2 once the weights (fetch-dsv41-1214-mia25.yaml) and the image
+# (build/import-tensorfold-dsv41-1214.yaml) are in place. It replaces steps 4 and 5 of the
+# Mia recipe's scripts/prepare.sh, which assume docker and ssh between two hosts:
+#   4. pack the external Engram shards per rank: r0 for nimbus2, r1 for nimbus4
+#      (copy-dsv41-1214-fabric.yaml moves r1 and the rest to nimbus4);
+#   5. scripts/generate_assets.sh (token map, rope.bin, Triton AOT cubins), unchanged.
+# The recipe's own scripts/config.sh supplies every path and default. A `docker` shim runs
+# each `docker run IMAGE cmd` as `cmd` inside this pod, which IS that image, symlinking the
+# container paths the command expects to the host paths it was given. The shim refuses to
+# replace an existing real directory, so it cannot touch the mounted HF cache.
+#
+# Memory: the packer reads 189 GiB of Engram through the page cache. The container's
+# memory limit makes that page cache reclaim inside the cgroup instead of squeezing the
+# node; the node runs no model while this runs.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: prepare-tensorfold-1214
+  namespace: vllm
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      nodeSelector:
+        kubernetes.io/hostname: nimbus2
+      tolerations:
+      - {key: dedicated, operator: Equal, value: gb10, effect: NoSchedule}
+      runtimeClassName: nvidia
+      initContainers:
+      - name: recipe
+        image: alpine/git:2.49.1
+        command: ["sh", "-c"]
+        args:
+        - |
+          set -eux
+          git clone https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks /recipe
+          git -C /recipe checkout --detach fc5cc7fc0a4b7a4b9310493dc545c15179cdc338
+        volumeMounts:
+        - {name: recipe, mountPath: /recipe}
+      containers:
+      - name: prepare
+        image: docker.io/library/tensorfold-dsv41:mia-v1.4.6
+        imagePullPolicy: Never
+        env:
+        - {name: HOME, value: /root}
+        - {name: HF_HOME, value: /hf}
+        - {name: HF_CACHE, value: /hf}
+        - {name: CACHE_ROOT, value: /data}
+        - {name: STATE_DIR, value: /data/state}
+        - {name: MODEL_DIR, value: /hf/hub/models--Mia-AiLab--DeepSeek-V4.1-Flash-1214-EXL3-2xRTX-PRO-6000/snapshots/49a6c3634382ef9d707419d9491aefce83f7256e}
+        - {name: IMAGE, value: "docker.io/library/tensorfold-dsv41:mia-v1.4.6"}
+        # Must match the serving Deployments: rope.bin is sized from CONTEXT.
+        - {name: CONTEXT, value: "1048576"}
+        - {name: VISION, value: "0"}
+        command: ["/bin/bash", "-c"]
+        args:
+        - |
+          set -euo pipefail
+          cd /recipe
+          source scripts/config.sh
+          docker() {
+            [[ "$1" == run ]] || { echo "docker shim: only 'run' is supported: $*" >&2; return 1; }
+            shift
+            local -a maps=()
+            while (( $# )); do
+              case "$1" in
+                --rm|--init) shift ;;
+                --network|--user|--name|-e|--gpus|--entrypoint) shift 2 ;;
+                -v) maps+=("$2"); shift 2 ;;
+                "$IMAGE") shift; break ;;
+                *) echo "docker shim: unexpected argument $1" >&2; return 1 ;;
+              esac
+            done
+            local m h rest c
+            for m in "${maps[@]}"; do
+              h=${m%%:*}; rest=${m#*:}; c=${rest%%:*}
+              [[ "$h" == "$c" ]] && continue
+              if [[ -L "$c" ]]; then rm -- "$c"
+              elif [[ -e "$c" ]]; then echo "docker shim: $c exists and is not a symlink" >&2; return 1
+              fi
+              mkdir -p "$(dirname "$c")"; ln -s "$h" "$c"
+            done
+            "$@"
+          }
+          export -f docker
+          E="$(engram_cache_dir)/snapshots/$(engram_rev)"
+          for f in config.json model.safetensors.index.json $ENGRAM_SHARDS; do
+            [[ -s "$E/$f" ]] || { echo "missing $E/$f" >&2; exit 1; }
+          done
+          for f in $ENGRAM_SHARDS; do
+            [[ "$(stat -L -c %s "$E/$f")" == "${ENGRAM_SHARD_SIZE[$f]}" ]] || { echo "$f has the wrong size" >&2; exit 1; }
+          done
+          for r in 0 1; do
+            out="$CACHE_ROOT/engram-${ENGRAM_REVISION:0:8}-r$r"
+            if [[ -s "$out/engram-l1-r${r}of2.bin" && -s "$out/engram-l14-r${r}of2.bin" ]]; then
+              echo "engram rank $r already packed"; continue
+            fi
+            mkdir -p "$out"
+            echo "packing engram rank $r into $out"
+            tf-dsv41-engram-pack pack "$E" "$out" --rank "$r" --world 2
+          done
+          ./scripts/generate_assets.sh
+          ls -la "$ASSETS_DIR" "$CACHE_ROOT"
+          du -sh "$CACHE_ROOT"/*
+        resources:
+          requests: {cpu: "4", memory: 16Gi, nvidia.com/gpu: 1}
+          limits: {memory: 32Gi, nvidia.com/gpu: 1}
+        volumeMounts:
+        - {name: recipe, mountPath: /recipe}
+        - {name: hf, mountPath: /hf, readOnly: true}
+        - {name: data, mountPath: /data}
+      volumes:
+      - {name: recipe, emptyDir: {}}
+      - name: hf
+        hostPath: {path: /home/cboettig/.cache/huggingface, type: Directory}
+      - name: data
+        hostPath: {path: /home/cboettig/.cache/dsv41-tensorfold, type: DirectoryOrCreate}

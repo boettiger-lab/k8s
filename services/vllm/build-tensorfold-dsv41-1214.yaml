@@ -1,0 +1,86 @@
+# Build the TensorFold engine image for DeepSeek-V4.1-Flash-1214 on nimbus4, as a tarball
+# (cluster-ops#158). Same buildkit-OCI-worker pattern as the retired 1017 build (git show
+# c643b5c:services/vllm/build-tensorfold-dsv41.yaml). No registry push: the
+# import-tensorfold-dsv41-1214 Job loads the tarball into containerd on nimbus2 and
+# nimbus4, and the Deployments use imagePullPolicy: Never.
+#
+# Recipe: MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks v1.4.6 (fc5cc7fc), zig/Dockerfile,
+# with the build args its scripts/config.sh pins: ashhart/TensorFold @ 83b5b7f1 plus the
+# recipe's patches-upstream, Zig 0.17.0, base nvcr.io/nvidia/pytorch:26.07-py3, sm_121.
+# CPU and disk only.
+#
+#   kubectl apply -f build-tensorfold-dsv41-1214.yaml
+#   kubectl logs -n vllm -f job/build-tensorfold-1214 -c build
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: build-tensorfold-1214
+  namespace: vllm
+spec:
+  backoffLimit: 1
+  template:
+    spec:
+      restartPolicy: Never
+      nodeSelector:
+        kubernetes.io/hostname: nimbus4
+      tolerations:
+      - {key: dedicated, operator: Equal, value: gb10, effect: NoSchedule}
+      initContainers:
+      - name: clone
+        image: alpine/git:2.49.1
+        command: ["sh", "-c"]
+        args:
+        - |
+          set -eux
+          git clone https://github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks /src
+          git -C /src checkout --detach fc5cc7fc0a4b7a4b9310493dc545c15179cdc338
+        volumeMounts:
+        - {name: src, mountPath: /src}
+      - name: buildkitd
+        image: moby/buildkit:v0.28.0
+        restartPolicy: Always
+        args: ["--addr=unix:///run/buildkit/buildkitd.sock", "--root=/var/lib/buildkit"]
+        securityContext:
+          privileged: true
+        volumeMounts:
+        - {name: buildkit-sock, mountPath: /run/buildkit}
+        - {name: buildkit-state, mountPath: /var/lib/buildkit}
+        readinessProbe:
+          exec:
+            command: ["buildctl", "--addr", "unix:///run/buildkit/buildkitd.sock", "debug", "workers"]
+          initialDelaySeconds: 5
+          periodSeconds: 5
+          failureThreshold: 30
+      - name: build
+        image: moby/buildkit:v0.28.0
+        command: ["buildctl"]
+        args:
+        - --addr=unix:///run/buildkit/buildkitd.sock
+        - build
+        - --frontend=dockerfile.v0
+        - --local=context=/src/zig
+        - --local=dockerfile=/src/zig
+        - --opt=build-arg:BASE_IMAGE=nvcr.io/nvidia/pytorch:26.07-py3
+        - --opt=build-arg:TF_REPO=https://github.com/ashhart/TensorFold.git
+        - --opt=build-arg:TF_REF=83b5b7f186570f74066f31454b43f499d54a8628
+        - --opt=build-arg:ZIG_VERSION=0.17.0
+        - --opt=build-arg:ZIG_SHA256=9e8d11661d4ae3bd57702a3832781e23ad151dde5798e16a5ccd503f65234ff8
+        - --opt=build-arg:IMAGE_HASH=mia-v1.4.6
+        - --output=type=docker,name=docker.io/library/tensorfold-dsv41:mia-v1.4.6,dest=/out/tensorfold-dsv41-1214.tar
+        volumeMounts:
+        - {name: src, mountPath: /src}
+        - {name: buildkit-sock, mountPath: /run/buildkit}
+        - {name: out, mountPath: /out}
+      containers:
+      - name: done
+        image: alpine:3.22
+        command: ["sh", "-c", "ls -la /out; sha256sum /out/tensorfold-dsv41-1214.tar"]
+        volumeMounts:
+        - {name: out, mountPath: /out}
+      volumes:
+      - {name: src, emptyDir: {}}
+      - {name: buildkit-sock, emptyDir: {}}
+      - name: buildkit-state
+        hostPath: {path: /var/lib/buildkit, type: DirectoryOrCreate}
+      - name: out
+        hostPath: {path: /var/lib/tensorfold-build, type: DirectoryOrCreate}
