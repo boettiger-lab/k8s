@@ -1,0 +1,128 @@
+# Muse-Glimmer-1.5-30B (Meta Superintelligence Labs, December 2026, Apache-2.0) on ONE GB10,
+# nimbus3. Dense 29.6B incl. a 1.8B vision encoder; 52 layers in a [local, local, local, global]
+# pattern (39 sliding-window-2048 layers, 13 full-attention), GQA with 2 KV heads, 1M context.
+# NVFP4 QAD checkpoint (17.4 GB): NVFP4 FFN weights+activations, W4A16 attention/embeddings,
+# MXFP8 vision. Drafter: the separate DFlash-2 "assistant" repo (~2.8B, W4A16, ~1.9 GB).
+#
+# Endpoint: https://vllm-nimbus3.carlboettiger.info  (model id `muse-glimmer-1.5`)
+# One nimbus3 model at 1 at a time (`vllm-endpoint: nimbus3`).
+#
+# TRIAL. Engine support is not upstream: vLLM's draft PR #75696 ships as the dedicated image
+# vllm/vllm-openai:muse-glimmer-15 (arm64 cu130, 2026-12-19). Launch flags from the card's
+# GETTING_STARTED.md: DFlash with 15 draft tokens, BF16 KV by default (`nvfp4_swa_fp8` is the
+# 4-bit option). Parsers `muse_glimmer` (vLLM main). Reasoning effort: low/medium/high/xhigh,
+# default xhigh; the card advises high or xhigh for agentic work. Card sampling: temperature
+# 1.0, top_p 0.95, top_k 64 (its generation_config).
+#
+# KV arithmetic: 2 (K,V) x 2 heads x 128 x 2 B = 1 KiB per layer per token in bf16. Without a
+# drafter only the 13 global layers grow with context (13 KiB/token). With DFlash-2 vLLM turns
+# off sliding-window eviction (vllm#75894), so all 52 layers keep full context: 52 KiB/token,
+# ~13.6 GiB for one 262K request. Hence the 20 GiB cap. `nvfp4_swa_fp8` KV would cut that ~3x.
+#
+# MEASURED 2026-12-20, nimbus3, this config (image v0.36.0rc1.dev265+g07131eeac):
+#   load 18.48 GiB, engine init 268 s; KV pool 1,379,924 tokens (5.26x a 262K request).
+#   vLLM logs no native FP4 on SM121 and runs the NVFP4 weights through Marlin (W4A16).
+#   bench-decode (single stream): mean 43.4 tok/s (code 38.5, math 56.0, json 40.2, prose 50.0,
+#   agent 32.5), 3.46 accepted/step; after a 109K prompt 33.2 tok/s, TTFT 55.8 s.
+#   Parallel tool calls (2 in one turn) and reasoning parse correctly.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: muse-glimmer
+  namespace: vllm
+  labels:
+    k8s-app: vllm-nimbus3-muse-glimmer
+spec:
+  replicas: 0
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      k8s-app: vllm-nimbus3-muse-glimmer
+  template:
+    metadata:
+      labels:
+        k8s-app: vllm-nimbus3-muse-glimmer
+        vllm-endpoint: nimbus3
+    spec:
+      priorityClassName: llm-serving   # evicts GB10 notebooks (priorityclass.yaml)
+      nodeSelector:
+        kubernetes.io/hostname: nimbus3
+      tolerations:
+      - key: dedicated
+        operator: Equal
+        value: gb10
+        effect: NoSchedule
+      runtimeClassName: nvidia
+      containers:
+      - name: vllm
+        image: vllm/vllm-openai:muse-glimmer-15@sha256:fe4b7680937b391c393e30c72324cb7cf16e1c2e8955d1989d52c5aee1aaa92f
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8000
+          name: http
+        env:
+        - name: VLLM_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: vllm-api-key
+              key: api-key
+        - name: HF_HOME
+          value: /hf
+        - name: HF_HUB_OFFLINE
+          value: "1"
+        command: ["/bin/bash", "-c"]
+        args:
+        - |
+          set -euo pipefail
+          # Array, not backslash continuations: a `#` comment inside a `\`-continued
+          # command silently truncates the rest of it.
+          ARGS=(
+            --served-model-name muse-glimmer-1.5
+            --host 0.0.0.0 --port 8000
+            --max-model-len 262144
+            --max-num-seqs 1
+            --kv-cache-memory-bytes 20G
+            --gpu-memory-utilization 0.60
+            --kv-cache-dtype auto
+            --enable-prefix-caching
+            --speculative-config '{"method":"dflash","model":"meta-models/Muse-Glimmer-1.5-30B-NVFP4-assistant","num_speculative_tokens":15}'
+            --enable-auto-tool-choice
+            --tool-call-parser muse_glimmer
+            --reasoning-parser muse_glimmer
+            --default-chat-template-kwargs '{"reasoning_effort": "high"}'
+            --override-generation-config '{"max_new_tokens": 32768}'
+            --enable-log-requests --max-log-len 2000
+          )
+          exec vllm serve meta-models/Muse-Glimmer-1.5-30B-NVFP4 "${ARGS[@]}"
+        resources:
+          requests:
+            cpu: 4
+            # Scheduler accounting only (cgroups never see CUDA allocations on a GB10).
+            memory: 108Gi
+            nvidia.com/gpu: 8
+          limits:
+            cpu: 12
+            memory: 108Gi
+            nvidia.com/gpu: 8
+        volumeMounts:
+        - name: dshm
+          mountPath: /dev/shm
+        - name: hf-cache
+          mountPath: /hf
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 60
+          periodSeconds: 15
+          failureThreshold: 160
+      volumes:
+      - name: dshm
+        emptyDir:
+          medium: Memory
+          sizeLimit: 8Gi
+      - name: hf-cache
+        hostPath:
+          path: /home/cboettig/.cache/huggingface
+          type: Directory

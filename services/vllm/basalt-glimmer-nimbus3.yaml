@@ -1,0 +1,131 @@
+# TRIAL: Muse-Glimmer-1.5-30B on the Basalt engine, nimbus3, against the vLLM recipe in
+# muse-glimmer-nimbus3.yaml. Same endpoint and model id (`muse-glimmer-1.5`), so one of the two at
+# a time. The winner takes over muse-glimmer-nimbus3.yaml.
+#
+# Engine and pack: build-basalt-glimmer-nimbus3.yaml (Basalt v0.10.0, src/a4cfc94f7984; the pack
+# keeps Meta's NVFP4 release bit for bit, vision tower and DFlash-2 drafter included; spec 16 is
+# the default with the drafter). Basalt decodes on the release's NVFP4 weights natively; vLLM's
+# image falls back to Marlin W4A16 on SM121.
+# KV fp16 (the default) to match vLLM's bf16; `nvfp4` is Meta's 4-bit recipe (global layers only).
+# Basalt keeps the 39 window layers as 4,096-position rings even while drafting (156 MiB a slot).
+#
+# MEASURED 2026-12-20, nimbus3, this config: load 3.5 s, 16.3 GiB.
+#   bench-decode (single stream): mean 59.2 tok/s (code 58.2, math 89.0, json 62.6, prose 37.3,
+#   agent 48.7); after a 109K prompt 24.4 tok/s, TTFT 52.7 s. vLLM: 43.4 / 33.2 / 55.8 s.
+#   kv nvfp4: mean 59.5, 24.9 after 109K, TTFT 70.1 s, so fp16 stays.
+#   Tool calls: the two-city weather prompt got ONE call in 6/6 tries (vLLM: both in one turn).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: basalt-glimmer-config
+  namespace: vllm
+data:
+  basalt_config.json: |
+    {
+      "version": 2,
+      "models": [
+        {
+          "alias": "muse-glimmer-1.5",
+          "model": "/basalt/packs/jesdga-glimmer15-cc9927f/Muse-Glimmer-1.5-30B-NVFP4.basalt",
+          "gpu": "0",
+          "kv": "fp16",
+          "max-context": 262144,
+          "max-running": 1,
+          "reasoning-effort": "high"
+        }
+      ],
+      "engine": {
+        "vram-reserve-mib": 6144,
+        "ram-reserve-mib": 6144
+      },
+      "server": {
+        "host": "0.0.0.0",
+        "port": 8000
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: basalt-glimmer
+  namespace: vllm
+  labels:
+    k8s-app: basalt-nimbus3-glimmer
+spec:
+  replicas: 0
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      k8s-app: basalt-nimbus3-glimmer
+  template:
+    metadata:
+      labels:
+        k8s-app: basalt-nimbus3-glimmer
+        vllm-endpoint: nimbus3
+        # /metrics is behind the API key (api-key covers it, not only /v1/*), so the
+        # vllm-auth job scrapes it with the key (prometheus-values.yaml). Basalt answers
+        # Prometheus's Accept header with text format, `basalt_*` names.
+        metrics-auth: bearer
+    spec:
+      priorityClassName: llm-serving   # evicts GB10 notebooks (priorityclass.yaml)
+      nodeSelector:
+        kubernetes.io/hostname: nimbus3
+      tolerations:
+      - key: dedicated
+        operator: Equal
+        value: gb10
+        effect: NoSchedule
+      runtimeClassName: nvidia
+      containers:
+      - name: basalt
+        image: nvidia/cuda:13.4.3-devel-ubuntu24.04@sha256:5626a7d0ecafe3e7c115a452f6b05f20f214f8509346196a7835b205dc5b7fd9
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8000
+          name: http
+        env:
+        - name: VLLM_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: vllm-api-key
+              key: api-key
+        - {name: HOME, value: /basalt/home}
+        command: ["/bin/bash", "-c"]
+        args:
+        - |
+          set -euo pipefail
+          # The venv's python links the image's python3; the runtime needs nothing else.
+          command -v python3 >/dev/null || { apt-get update -q && apt-get install -y -q --no-install-recommends python3; }
+          # basalt-output-cap.yaml: what `basalt serve` runs, with a 32K default output cap.
+          SRC=/basalt/src/a4cfc94f7984
+          cd "$SRC"
+          exec .venv/bin/python /etc/basalt-cap/output_cap.py --engine-bin "$SRC/bin/basalt" \
+            --config /etc/basalt/basalt_config.json --api-key "$VLLM_API_KEY"
+        resources:
+          requests:
+            cpu: 4
+            memory: 108Gi   # whole-node scheduler accounting, as for the vLLM models
+            nvidia.com/gpu: 8
+          limits:
+            cpu: 12
+            memory: 108Gi
+            nvidia.com/gpu: 8
+        volumeMounts:
+        - {name: basalt, mountPath: /basalt}
+        - {name: config, mountPath: /etc/basalt}
+        - {name: output-cap, mountPath: /etc/basalt-cap}
+        - {name: dshm, mountPath: /dev/shm}
+        readinessProbe:
+          # /health needs no key and reports load.percent. (/v1/* and /metrics need it.)
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 60
+          periodSeconds: 15
+          failureThreshold: 160
+      volumes:
+      - {name: basalt, hostPath: {path: /home/cboettig/.cache/basalt, type: Directory}}
+      - {name: config, configMap: {name: basalt-glimmer-config}}
+      - {name: output-cap, configMap: {name: basalt-output-cap}}
+      - {name: dshm, emptyDir: {medium: Memory, sizeLimit: 8Gi}}

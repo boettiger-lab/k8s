@@ -1,0 +1,45 @@
+# Fetch Muse-Glimmer-1.5-30B-NVFP4 (17.4 GB) and its DFlash-2 drafter
+# (Muse-Glimmer-1.5-30B-NVFP4-assistant, ~1.9 GB) into nimbus3's HF cache. Re-running resumes.
+#
+#   kubectl apply -f fetch-muse-glimmer-nimbus3.yaml
+#   kubectl -n vllm logs -f job/fetch-muse-glimmer-nimbus3
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: fetch-muse-glimmer-nimbus3
+  namespace: vllm
+spec:
+  backoffLimit: 3
+  template:
+    spec:
+      restartPolicy: OnFailure
+      nodeSelector:
+        kubernetes.io/hostname: nimbus3
+      tolerations:
+      - {key: dedicated, operator: Equal, value: gb10, effect: NoSchedule}
+      containers:
+      - name: fetch
+        image: python:3.12-bookworm
+        env:
+        - {name: HF_HOME, value: /hf}
+        - name: HF_TOKEN
+          valueFrom: {secretKeyRef: {name: huggingface-token, key: token}}
+        command: ["bash", "-c"]
+        args:
+        - |
+          set -euo pipefail
+          pip install -q 'huggingface_hub[cli]==0.36.0'
+          for M in Muse-Glimmer-1.5-30B-NVFP4 Muse-Glimmer-1.5-30B-NVFP4-assistant; do
+            hf download meta-models/$M
+            R=/hf/hub/models--meta-models--$M; S="$R/snapshots/$(cat $R/refs/main)"
+            echo "$M @ $(cat $R/refs/main): shards $(find -L "$S" -name '*.safetensors' | wc -l)"
+            echo "broken links:"; find "$S" -type l ! -exec test -e {} \; -print
+            du -shL "$S"
+          done
+        resources:
+          requests: {cpu: "1", memory: 2Gi}
+          limits: {memory: 8Gi}
+        volumeMounts:
+        - {name: hf, mountPath: /hf}
+      volumes:
+      - {name: hf, hostPath: {path: /home/cboettig/.cache/huggingface, type: Directory}}

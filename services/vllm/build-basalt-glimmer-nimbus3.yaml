@@ -1,0 +1,72 @@
+# Build Basalt v0.10.0 on nimbus3 and fetch its Muse-Glimmer-1.5 pack, for the Basalt variant of
+# muse-glimmer-nimbus3.yaml. Same pattern as build-basalt-inkling2-nimbus3.yaml (hostPath layout
+# in build-basalt-qwen4-nimbus.yaml's header), except:
+#
+# - Engine: v0.10.0 (a4cfc94f), the first release with Muse Glimmer 1.5, built for sm_121 with only
+#   `museglimmer`, in its own tree (src/a4cfc94f7984) beside the v0.7.0 ones. v0.10 builds its
+#   Python env with uv (`uv sync --locked`); the configure downloads a pinned uv if none is on PATH.
+#   CMake >= 3.24 by hand (Ubuntu 24.04 ships 3.28).
+# - Pack: jesdga/Muse-Glimmer-1.5-Basalt @ cc9927f (19.3 GB): Meta's NVFP4 release bit for bit,
+#   vision tower and DFlash-2 drafter included.
+# - No GPU and a 256Mi request.
+#
+#   kubectl apply -f build-basalt-glimmer-nimbus3.yaml
+#   kubectl -n vllm logs -f job/build-basalt-glimmer-nimbus3
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: build-basalt-glimmer-nimbus3
+  namespace: vllm
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      nodeSelector:
+        kubernetes.io/hostname: nimbus3
+      tolerations:
+      - {key: dedicated, operator: Equal, value: gb10, effect: NoSchedule}
+      containers:
+      - name: build
+        image: nvidia/cuda:13.4.3-devel-ubuntu24.04@sha256:5626a7d0ecafe3e7c115a452f6b05f20f214f8509346196a7835b205dc5b7fd9
+        env:
+        - {name: SHA, value: a4cfc94f798402d9895a55a68fdd3fafcc6ec429}   # tag v0.10.0
+        - {name: PACK_REPO, value: jesdga/Muse-Glimmer-1.5-Basalt}
+        - {name: PACK_REV, value: cc9927ff66a17699b784c3840ca2537e61a841d3}
+        - {name: PACK_DIR, value: /basalt/packs/jesdga-glimmer15-cc9927f}
+        - {name: PACK_SHA256, value: 81e22de281e86879333edc91f5a0b1c9e0bbd98c58f9a6da013921260cab385e}
+        - {name: CUDACXX, value: /usr/local/cuda/bin/nvcc}
+        command: ["bash", "-c"]
+        args:
+        - |
+          set -euxo pipefail
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends git cmake ninja-build g++ python3 python3-venv python3-dev ca-certificates curl
+          SRC=/basalt/src/${SHA:0:12}
+          if [ ! -x "$SRC/bin/basalt" ]; then
+            rm -rf "$SRC"
+            git clone https://github.com/jesdga95/basalt "$SRC"
+            cd "$SRC"
+            git checkout "$SHA"
+            cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=121 -DBASALT_MODELS=museglimmer
+            # -j8: nvcc is memory-hungry and a model may share this box.
+            cmake --build build -j 8
+          fi
+          cd "$SRC"
+          ls -l bin/ .venv/bin/python
+          mkdir -p "$PACK_DIR" /basalt/home
+          F="$PACK_DIR/Muse-Glimmer-1.5-30B-NVFP4.basalt"
+          if [ ! -s "$F" ]; then
+            [ -x /basalt/hf-venv/bin/hf ] || { python3 -m venv /basalt/hf-venv && /basalt/hf-venv/bin/pip install -q huggingface_hub; }
+            /basalt/hf-venv/bin/hf download "$PACK_REPO" Muse-Glimmer-1.5-30B-NVFP4.basalt README.md \
+              --revision "$PACK_REV" --local-dir "$PACK_DIR"
+          fi
+          echo "$PACK_SHA256  $F" | sha256sum -c
+          ls -l "$PACK_DIR"
+        resources:
+          requests: {cpu: 500m, memory: 256Mi}
+          limits: {memory: 32Gi}
+        volumeMounts:
+        - {name: basalt, mountPath: /basalt}
+      volumes:
+      - {name: basalt, hostPath: {path: /home/cboettig/.cache/basalt, type: DirectoryOrCreate}}
