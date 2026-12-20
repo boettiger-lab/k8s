@@ -6,7 +6,7 @@
 #
 #   ./up.sh                              # cirrus: speech-to-text (parakeet + whisper)
 #   ./up.sh qwen4-35b-a3b-nimbus.yaml    # nimbus: Qwen4-35B-A3B (Basalt)
-#   ./up.sh deepseek-v4-flash-gb10pair.yaml # nimbus2+4: DeepSeek-V4-Flash TP2 (mind start order)
+#   ./up.sh tensorfold-dsv41-1214-nimbus24.yaml # nimbus2+4: DeepSeek-V4.1-Flash-1214 TP2 (start r1 first)
 #   ./up.sh qwen3-8-cirrus.yaml          # cirrus: Qwen3.8-27B -- see the note below
 #   ./up.sh gemma4-cirrus.yaml           # cirrus: Gemma 4
 #

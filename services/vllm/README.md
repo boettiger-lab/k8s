@@ -42,15 +42,11 @@ results live on the glen dashboard, not here.
 | Qwen3.8-Flash-Next (`qwen3.8`) | `qwen38-flashnext-nimbus3.yaml` | nimbus3 | Basalt | 196K | 74; 61 after 120K |
 | Nemotron 3.5 Super (`nemotron-3.5-super`) | `nemotron35-super-nimbus2.yaml` | nimbus2 | vLLM 0.32 | 1M | 33–46 |
 | DeepSeek-V4.1-Flash-1214 (`deepseek-v41-flash-1214`) | `tensorfold-dsv41-1214-nimbus24.yaml` | nimbus2 + nimbus4 | TensorFold | 1M | 79.0; 61.5 after 114K |
-| DeepSeek-V4-Flash-0731 (`deepseek-v4-flash`) | `deepseek-v4-flash-gb10pair.yaml` | nimbus2 + nimbus4 | vLLM (Anemll fork) | 300K | 58.4 |
 | MiMo-V2.6-Flash (`mimo-v2.6-flash`) | `mimo-v26-flash-nimbuspair.yaml` | nimbus2 + nimbus4 | vLLM 0.34 | 262K | 47.9; 27.8 after 126K |
 | GLM-5.3-Flash (`glm-5.3-flash`) | `glm53-flash-nimbus24.yaml` | nimbus2 + nimbus4 | vLLM, b12x + patches | 262K | 37.6; 33.1 after 126K |
 | Qwen3-8 | `qwen3-8-cirrus.yaml` | cirrus | vLLM | | |
 | Gemma 4 E2B | `gemma4-cirrus.yaml` | cirrus | vLLM | | |
 | speech-to-text (parakeet, whisper) | `stt-cirrus.yaml` | cirrus | speaches | | |
-
-DeepSeek has two rows until the 1214 checkpoint has its glen screen (cluster-ops#158): it
-replaces 0731 if it matches 0731's 42/44 on hard-numeric, otherwise 0731 stays.
 
 **Keeping this set current.** When a new recipe beats the one in the table (a better engine,
 config or checkpoint for the same model), it takes over that model's file and the old one is
@@ -81,7 +77,7 @@ Besides the recipes in the active set:
 
 | File | What |
 |---|---|
-| `endpoints.yaml` | The Services, Ingresses and Traefik `ServersTransport` — the *stable* half. The `vllm-nimbus2` Service and Ingress are in `deepseek-v4-flash-gb10pair.yaml` |
+| `endpoints.yaml` | The Services, Ingresses and Traefik `ServersTransport` — the *stable* half |
 | `status.sh` | The active set with each model's replicas: which one is up on each node |
 | `build-basalt-qwen4-nimbus.yaml` | Builds Basalt v0.7.0 for sm_121 on nimbus and downloads the published Qwen4 pack |
 | `build-basalt-qwen4-nimbus3.yaml` | The `qwen4exp` build on nimbus3 (Flash-Next), beside the Inkling build |

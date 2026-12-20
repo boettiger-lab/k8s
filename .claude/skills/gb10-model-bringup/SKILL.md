@@ -17,7 +17,7 @@ kubectl get pods -A -o wide | grep nimbus   # notebooks / jobs on the target box
 gh pr list -R boettiger-lab/k8s             # someone may already be mid-change
 ```
 
-- Production: the DeepSeek TP2 pair on nimbus2+4 (`vllm-nimbus2`). Never touch it without
+- Production: DeepSeek-V4.1-Flash-1214 on TensorFold, TP2 on nimbus2+4 (`vllm-nimbus2`). Never touch it without
   Carl saying so.
 - Check `ops/tp2-benchmark.md` (scoreboard + "Re-benchmark plan") and cluster-ops#93 for
   rotations in flight on nimbus3.
@@ -46,7 +46,7 @@ context >= 200K, glen `numeric` decides quality. Look up, with URLs:
     such as a context cap. The page also states the minimum vLLM version and image (often
     `nightly` before a release). Compare that with the image you run, and re-check it when
     you revisit a model.
-  - `github.com/Anemll/dspark-vllm-gx10`: the DeepSeek pair recipe (image, `mp` backend)
+  - `github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks`: the DeepSeek 1214 pair recipe (TensorFold)
   - `github.com/blazux/qwen3.8-Flash-DGX`: Flash-Next PLE-mmap image
   - `github.com/0rand/DeepSeek-V4.1-Flash-1017-EXL3-TensorFold-2x-DGX-Spark`
   - drafters: `z-lab/*-DFlash`, `nvidia/*-DSpark`
@@ -73,8 +73,8 @@ Read `services/vllm/dgx-spark-memory.md` and `ops/gb10-fleet-onboarding.md` →
   length.
 - Host-side structures (PLE tables, Engram n-grams, a page-cache-buffered loader) are
   outside every vLLM flag.
-- Two boxes: TP2 over CX-7, following `deepseek-v4-flash-gb10pair.yaml` (head + worker,
-  start order in its header) and `ops/network-topology.md`.
+- Two boxes: TP2 over CX-7, following `glm53-flash-nimbus24.yaml` (vLLM head + worker,
+  start order in its header) or `tensorfold-dsv41-1214-nimbus24.yaml` (TensorFold r0 + r1) and `ops/network-topology.md`.
 
 A model of uncertain fit (> ~100 GiB, a new engine, or TP2) is NOT just applied. Follow
 the node safety protocol (`feedback_node_safety_protocol` memory): drop caches
@@ -96,7 +96,7 @@ gb10-fleet-onboarding.md, one node first. Get Carl's OK on the protocol.
 
 Copy the closest existing manifest in `services/vllm/` (single box:
 `nemotron35-super-nimbus2.yaml` for vLLM, `qwen4-35b-a3b-nimbus.yaml` for Basalt; pair:
-`deepseek-v4-flash-gb10pair.yaml`). Keep its conventions:
+`glm53-flash-nimbus24.yaml` for vLLM, `tensorfold-dsv41-1214-nimbus24.yaml` for TensorFold). Keep its conventions:
 
 - `strategy: Recreate`, `priorityClassName: llm-serving`, the `dedicated=gb10` toleration,
   `runtimeClassName: nvidia`, `nvidia.com/gpu: 8`, 108Gi memory request (scheduler
