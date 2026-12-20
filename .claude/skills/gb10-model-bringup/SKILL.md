@@ -21,8 +21,8 @@ gh pr list -R boettiger-lab/k8s             # someone may already be mid-change
   Carl saying so.
 - Check `ops/tp2-benchmark.md` (scoreboard + "Re-benchmark plan") and cluster-ops#93 for
   rotations in flight on nimbus3.
-- Freeing a box = scale its model to 0 live AND a PR that sets `replicas: 0` (repo must
-  match live). Use a git worktree from fresh `origin/main`; never `git checkout` in the
+- Freeing a box = scale its model to 0 (no PR: which model is up is cluster state,
+  `services/vllm/status.sh`). Use a git worktree from fresh `origin/main`; never `git checkout` in the
   shared clone.
 
 ## 1. Research before choosing a checkpoint
@@ -132,8 +132,11 @@ serves one variant as `speedtest-<node>` (add it to its table `V`) and runs
 
 - Scoreboard row (and the decode-screen row) in `ops/tp2-benchmark.md` (cluster-ops repo,
   its own PR).
-- Measured numbers in the manifest header; a row in `services/vllm/README.md` → Layout.
+- Measured numbers in the manifest header; a row in `services/vllm/README.md` → Active set
+  (its convention: one recipe per model, named `<model>-<node>.yaml`).
 - Metrics: endpoint Services are scraped already; a new node or a TP pair needs care with
   carbon-api `nodes.json` (a pair's second rank must NOT be listed).
 - PR in k8s so the repo matches live: no Claude attribution anywhere.
-- Retiring a model: replicas 0 + a VERDICT line in its header, not deletion.
+- A recipe that beats the current one for the same model takes over its file; the old one is
+  deleted in the same PR, with a `git show <sha>:<path>` line in the new header. A model that
+  leaves the active set loses its README row and its file. Parked models stay at replicas 0.
