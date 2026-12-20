@@ -15,7 +15,7 @@ name: Image CVE scan
 #
 # Scope: images built in this repo that are running on the cluster (checked
 # 2026-11-22). vllm-qwen38-flash-dgx is built here but not deployed, so it is
-# not scanned. speaches and dspark-vllm-gx10 are third-party images rebuilt here
+# not scanned. speaches is a third-party image rebuilt here
 # with patched Python deps (#242). nimbus-carbon-api is built in its own repo but scanned here
 # (weekly only). Other images built elsewhere (hexplanner-bench-gpu)
 # and third-party images (vLLM, rustfs, ...) are the run-time half of #221.
@@ -49,7 +49,6 @@ on:
       - Armada Component Images
       - Armada Operator Images
       - speaches Image
-      - dspark Image (arm64)
     types: [completed]
 
 permissions:
@@ -91,7 +90,6 @@ jobs:
           - { image: 'ghcr.io/boettiger-lab/armada-db-wait:alpine3.24.1',         platform: linux/amd64, workflow: Armada Operator Images }
           # Patched third-party model-serving images (#242). Keep the tags in step with REVISION in their workflows.
           - { image: 'ghcr.io/boettiger-lab/speaches:0.9.0-rc.3-cuda-12.6.3-patch.1', platform: linux/amd64, workflow: speaches Image }
-          - { image: 'ghcr.io/boettiger-lab/dspark-vllm-gx10:0.1.1-patch.1',        platform: linux/arm64, workflow: dspark Image (arm64) }
           # Built in boettiger-lab/nimbus-carbon-api, so no workflow_run trigger here: weekly/dispatch only.
           - { image: 'ghcr.io/boettiger-lab/nimbus-carbon-api:latest',              platform: linux/amd64, workflow: none (external repo) }
     env:

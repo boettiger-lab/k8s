@@ -196,3 +196,61 @@ spec:
   - hosts:
     - vllm-nimbus3.carlboettiger.info
     secretName: vllm-nimbus3-tls
+
+---
+# nimbus2 + nimbus4 --- a TP2 pair. Only rank 0 of the pair's model carries
+# `vllm-endpoint: nimbus2` (it runs the API server), so the Service selects it alone.
+# Since 2026-12-20 that is DeepSeek-V4.1-Flash-1214 on TensorFold
+# (tensorfold-dsv41-1214-nimbus24.yaml), whose metrics need the API key: Prometheus
+# scrapes it through its own `tensorfold` job, not through this Service's annotations.
+apiVersion: v1
+kind: Service
+metadata:
+  name: vllm-nimbus2-service
+  namespace: vllm
+  labels:
+    app: vllm-nimbus2
+  annotations:
+    prometheus.io/scrape: 'true'
+    prometheus.io/port: '8000'
+    prometheus.io/path: /metrics
+spec:
+  type: ClusterIP
+  ports:
+  - port: 8000
+    targetPort: 8000
+    protocol: TCP
+    name: http
+  selector:
+    vllm-endpoint: nimbus2
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: vllm-nimbus2-ingress
+  namespace: vllm
+  labels:
+    app: vllm-nimbus2
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-production
+    external-dns.kubernetes.io/cloudflare-proxied: 'false'
+    traefik.ingress.kubernetes.io/service.servertransport: vllm-vllm-long-timeout@kubernetescrd
+    # Per-user keys: JupyterHub API tokens, plus the shared key for now (llm-auth/).
+    traefik.ingress.kubernetes.io/router.middlewares: vllm-llm-auth@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+  - host: vllm-nimbus2.carlboettiger.info
+    http:
+      paths:
+      - backend:
+          service:
+            name: vllm-nimbus2-service
+            port:
+              number: 8000
+        path: /
+        pathType: Prefix
+  tls:
+  - hosts:
+    - vllm-nimbus2.carlboettiger.info
+    secretName: vllm-nimbus2-tls

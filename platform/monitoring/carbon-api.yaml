@@ -16,7 +16,7 @@
 #                power_hosts: every DCGM host whose watts belong to that node's
 #                models (default: the node itself). A host may be claimed once,
 #                so a node that only runs a tensor-parallel pair's second rank
-#                (nimbus4 for the 0731 pair) is NOT listed here: it is in that
+#                (nimbus4 for the DeepSeek pair) is NOT listed here: it is in that
 #                model's power_hosts below. Listing it too fails validation and
 #                the pod crash-loops. A node missing from this list is invisible:
 #                nothing it serves gets a card. Before listing a node, remove any
@@ -40,8 +40,8 @@
 #
 # Requires the monitoring stack (Prometheus + dcgm-exporter) from ./install.sh
 # and the prometheus.io/scrape annotations on the vLLM services
-# (services/vllm/endpoints.yaml, and the TP2 pair's own Service in
-# services/vllm/deepseek-v4-flash-gb10pair.yaml).
+# (services/vllm/endpoints.yaml), or a job of its own for an engine whose metrics
+# need the API key (TensorFold: the `tensorfold` job in prometheus-values.yaml).
 #
 # Source: https://github.com/boettiger-lab/nimbus-carbon-api
 apiVersion: v1
