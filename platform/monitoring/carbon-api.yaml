@@ -40,8 +40,8 @@
 #
 # Requires the monitoring stack (Prometheus + dcgm-exporter) from ./install.sh
 # and the prometheus.io/scrape annotations on the vLLM services
-# (services/vllm/endpoints.yaml, and the TP2 pair's own Service in
-# services/vllm/deepseek-v4-flash-gb10pair.yaml).
+# (services/vllm/endpoints.yaml), or a job of its own for an engine whose metrics
+# need the API key (TensorFold: the `tensorfold` job in prometheus-values.yaml).
 #
 # Source: https://github.com/boettiger-lab/nimbus-carbon-api
 apiVersion: v1

@@ -1,5 +1,8 @@
 # DeepSeek-V4.1-Flash-1214 on TensorFold, tensor-parallel across nimbus2 (rank 0, API) and
-# nimbus4 (rank 1) over CX-7 (192.168.200.12/.13). cluster-ops#158. Both at replicas 0.
+# nimbus4 (rank 1) over CX-7 (192.168.200.12/.13). cluster-ops#158.
+#
+# VERDICT 2026-12-20: kept; it replaces DeepSeek-V4-Flash-0731 (vLLM, Anemll fork) on the
+# pair. 0731's manifest was deleted in the same change (git history has it).
 #
 # RECIPE: MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks v1.4.6 (fc5cc7fc), the stack
 # behind the 1214 two-Spark results: ashhart/TensorFold @ 83b5b7f1 plus the recipe's patches.
@@ -12,7 +15,7 @@
 #   - VISION=0: no vision sidecar (text-only use; saves ~1-2 GiB).
 #   - PARALLEL=2 (recipe 4): single-stream use, like the vLLM pair's --max-num-seqs 2.
 #   - Fabric settings are fixed, not detected over ssh: the same CX-7 port, both PCIe rails
-#     and GID index as deepseek-v4-flash-gb10pair.yaml.
+#     and GID index as the retired 0731 vLLM pair used.
 #   - API key: the shared vllm-api-key secret through --api-key-file.
 #
 # PREREQUISITES, in order: fetch-dsv41-1214-mia25.yaml (weights, nimbus2),
@@ -28,9 +31,8 @@
 #   kubectl -n vllm scale deploy/tensorfold-1214-r1 --replicas=1
 #   kubectl -n vllm scale deploy/tensorfold-1214-r0 --replicas=1
 #
-# ENDPOINT: rank 0 carries `vllm-endpoint: nimbus2`, like the 0731 head in
-# deepseek-v4-flash-gb10pair.yaml. Run only one of the two on the pair. The served name is
-# deepseek-v41-flash-1214.
+# ENDPOINT: rank 0 carries `vllm-endpoint: nimbus2` (Service and Ingress in endpoints.yaml);
+# every other nimbus2/nimbus4 model must be at 0. The served name is deepseek-v41-flash-1214.
 #
 # MEASURED 2026-12-19 (cluster-ops#158), recipe defaults incl. EXPERT_TOPP=0.85 and DSpark drafts:
 #   - Load 402 s. Engine reads weights and Engram through the page cache: free ~5 GiB for a
@@ -46,7 +48,7 @@ metadata:
   namespace: vllm
   labels: {k8s-app: tensorfold-1214}
 spec:
-  replicas: 0
+  replicas: 1
   strategy: {type: Recreate}
   selector:
     matchLabels: {app: tensorfold-1214-r1}
@@ -148,7 +150,7 @@ metadata:
   namespace: vllm
   labels: {k8s-app: tensorfold-1214}
 spec:
-  replicas: 0
+  replicas: 1
   strategy: {type: Recreate}
   selector:
     matchLabels: {app: tensorfold-1214-r0}

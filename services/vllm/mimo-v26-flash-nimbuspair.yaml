@@ -64,7 +64,7 @@
 # A load after ~2 days of model rotation still aborted on fragmentation (compaction stalls
 # >1,600). Run cluster-ops scripts/gb10-preload.sh before a start and reboot on its gate.
 #
-# START ORDER: worker first, then head (see deepseek-v4-flash-gb10pair.yaml):
+# START ORDER: worker first, then head (the head waits for the worker's rank to join):
 #   kubectl -n vllm scale deploy/mimo-v26-worker --replicas=1   # wait for Running
 #   kubectl -n vllm scale deploy/mimo-v26-head   --replicas=1
 #
