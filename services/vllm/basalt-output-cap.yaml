@@ -1,4 +1,4 @@
-# A default output cap for the Basalt deployments (basalt-*-nimbus*.yaml), like the vLLM
+# A default output cap for the Basalt recipes (Engine: Basalt in README.md's active set), like the vLLM
 # recipes' `--override-generation-config '{"max_new_tokens": 32768}'`.
 #
 # Basalt v0.7.0 has no setting for this. A request without max_tokens may generate up to the

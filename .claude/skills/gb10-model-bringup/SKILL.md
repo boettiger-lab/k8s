@@ -17,12 +17,12 @@ kubectl get pods -A -o wide | grep nimbus   # notebooks / jobs on the target box
 gh pr list -R boettiger-lab/k8s             # someone may already be mid-change
 ```
 
-- Production: the DeepSeek TP2 pair on nimbus2+4 (`vllm-nimbus2`). Never touch it without
+- Production: DeepSeek-V4.1-Flash-1214 on TensorFold, TP2 on nimbus2+4 (`vllm-nimbus2`). Never touch it without
   Carl saying so.
 - Check `ops/tp2-benchmark.md` (scoreboard + "Re-benchmark plan") and cluster-ops#93 for
   rotations in flight on nimbus3.
-- Freeing a box = scale its model to 0 live AND a PR that sets `replicas: 0` (repo must
-  match live). Use a git worktree from fresh `origin/main`; never `git checkout` in the
+- Freeing a box = scale its model to 0 (no PR: which model is up is cluster state,
+  `services/vllm/status.sh`). Use a git worktree from fresh `origin/main`; never `git checkout` in the
   shared clone.
 
 ## 1. Research before choosing a checkpoint
@@ -46,7 +46,7 @@ context >= 200K, glen `numeric` decides quality. Look up, with URLs:
     such as a context cap. The page also states the minimum vLLM version and image (often
     `nightly` before a release). Compare that with the image you run, and re-check it when
     you revisit a model.
-  - `github.com/Anemll/dspark-vllm-gx10`: the DeepSeek pair recipe (image, `mp` backend)
+  - `github.com/MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks`: the DeepSeek 1214 pair recipe (TensorFold)
   - `github.com/blazux/qwen3.8-Flash-DGX`: Flash-Next PLE-mmap image
   - `github.com/0rand/DeepSeek-V4.1-Flash-1017-EXL3-TensorFold-2x-DGX-Spark`
   - drafters: `z-lab/*-DFlash`, `nvidia/*-DSpark`
@@ -73,8 +73,8 @@ Read `services/vllm/dgx-spark-memory.md` and `ops/gb10-fleet-onboarding.md` →
   length.
 - Host-side structures (PLE tables, Engram n-grams, a page-cache-buffered loader) are
   outside every vLLM flag.
-- Two boxes: TP2 over CX-7, following `deepseek-v4-flash-gb10pair.yaml` (head + worker,
-  start order in its header) and `ops/network-topology.md`.
+- Two boxes: TP2 over CX-7, following `glm53-flash-nimbus24.yaml` (vLLM head + worker,
+  start order in its header) or `tensorfold-dsv41-1214-nimbus24.yaml` (TensorFold r0 + r1) and `ops/network-topology.md`.
 
 A model of uncertain fit (> ~100 GiB, a new engine, or TP2) is NOT just applied. Follow
 the node safety protocol (`feedback_node_safety_protocol` memory): drop caches
@@ -95,8 +95,8 @@ gb10-fleet-onboarding.md, one node first. Get Carl's OK on the protocol.
 ## 4. Manifest
 
 Copy the closest existing manifest in `services/vllm/` (single box:
-`nemotron-lightning-nimbus.yaml` or `qwen36-35b-a3b-nimbus.yaml`; pair:
-`deepseek-v4-flash-gb10pair.yaml`). Keep its conventions:
+`nemotron35-super-nimbus2.yaml` for vLLM, `qwen4-35b-a3b-nimbus.yaml` for Basalt; pair:
+`glm53-flash-nimbus24.yaml` for vLLM, `tensorfold-dsv41-1214-nimbus24.yaml` for TensorFold). Keep its conventions:
 
 - `strategy: Recreate`, `priorityClassName: llm-serving`, the `dedicated=gb10` toleration,
   `runtimeClassName: nvidia`, `nvidia.com/gpu: 8`, 108Gi memory request (scheduler
@@ -132,8 +132,11 @@ serves one variant as `speedtest-<node>` (add it to its table `V`) and runs
 
 - Scoreboard row (and the decode-screen row) in `ops/tp2-benchmark.md` (cluster-ops repo,
   its own PR).
-- Measured numbers in the manifest header; a row in `services/vllm/README.md` → Layout.
+- Measured numbers in the manifest header; a row in `services/vllm/README.md` → Active set
+  (its convention: one recipe per model, named `<model>-<node>.yaml`).
 - Metrics: endpoint Services are scraped already; a new node or a TP pair needs care with
   carbon-api `nodes.json` (a pair's second rank must NOT be listed).
 - PR in k8s so the repo matches live: no Claude attribution anywhere.
-- Retiring a model: replicas 0 + a VERDICT line in its header, not deletion.
+- A recipe that beats the current one for the same model takes over its file; the old one is
+  deleted in the same PR, with a `git show <sha>:<path>` line in the new header. A model that
+  leaves the active set loses its README row and its file. Parked models stay at replicas 0.

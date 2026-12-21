@@ -2,7 +2,7 @@
 # Tear down a model, leaving the endpoints (Service/Ingress/cert) in place.
 #
 #   ./down.sh                      # the current cirrus workload (speech-to-text)
-#   ./down.sh qwen38-nimbus.yaml   # some other manifest from this directory
+#   ./down.sh qwen4-35b-a3b-nimbus.yaml   # some other manifest from this directory
 #   ./down.sh --all                # every model, plus the endpoints themselves
 #
 # The endpoints are deliberately NOT deleted by default: dropping an Ingress makes
@@ -11,9 +11,8 @@
 set -euo pipefail
 
 if [[ "${1:-}" == "--all" ]]; then
-  kubectl delete deployment -n vllm qwen3-8 gemma4 qwen38 qwen38-flashnext \
-    deepseek-v4-flash-head deepseek-v4-flash-worker stt --ignore-not-found
-  kubectl delete -f deepseek-v4-flash-gb10pair.yaml --ignore-not-found
+  kubectl delete deployment -n vllm qwen3-8 gemma4 basalt-qwen4 basalt-inkling2 basalt-flashnext \
+    tensorfold-1214-r0 tensorfold-1214-r1 stt --ignore-not-found
   kubectl delete -f endpoints.yaml --ignore-not-found
   echo "Endpoints removed too (DNS records and certs will need re-issuing on next up)."
 else
@@ -23,9 +22,6 @@ else
     # `delete -f` would take the endpoint and its certificate with it. Drop only the
     # workload, same as for the model manifests.
     kubectl delete deployment -n vllm stt --ignore-not-found
-  elif [[ "$MODEL_MANIFEST" == "deepseek-v4-flash-gb10pair.yaml" ]]; then
-    # Same: this manifest carries the vllm-nimbus2 Service and Ingress.
-    kubectl delete deployment -n vllm deepseek-v4-flash-head deepseek-v4-flash-worker --ignore-not-found
   else
     kubectl delete -f "$MODEL_MANIFEST" --ignore-not-found
   fi

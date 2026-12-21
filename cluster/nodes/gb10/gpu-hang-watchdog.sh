@@ -36,7 +36,7 @@
 # --- 2026-09-09: why trigger 2 now needs corroboration -----------------------
 # Low MemAvailable alone is NOT evidence of danger, and acting on it killed a
 # perfectly healthy model. Qwen3.8-Flash-Next serves its 48 GiB PLE n-gram table
-# by mmap from NVMe (services/vllm/qwen38-flashnext-nimbus.yaml), so its decode
+# by mmap from NVMe (the vLLM recipe, 124de2f:services/vllm/qwen38-flashnext-nimbus.yaml), so its decode
 # path is *supposed* to hold a large, growing, file-backed mapping. MemAvailable
 # discounts actively-mapped file pages, so it drifts down ~0.23 GiB/h as the
 # model touches more of the table -- indistinguishable, to the old check, from

@@ -1,5 +1,5 @@
 # Fetch Basalt's published Qwen3.8-Flash-Next pack onto nimbus, to compare Basalt with the vLLM
-# Flash-Next recipe (qwen38-flashnext-nimbus.yaml, 26-30 tok/s) in cluster-ops#125. The v0.7.0
+# Flash-Next recipe (the vLLM recipe, 26-30 tok/s) in cluster-ops#125. The v0.7.0
 # build on nimbus (build-basalt-qwen4-nimbus.yaml, BASALT_MODELS=qwen4exp) already runs
 # Flash-Next: Qwen4 is the same engine at other widths.
 #

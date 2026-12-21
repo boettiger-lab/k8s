@@ -1,22 +1,24 @@
 # vLLM — OpenAI-compatible LLM inference
 
-Each GPU node serves one model at a time, at a fixed URL:
+Each GPU node, or TP2 pair of nodes, serves one model at a time at a fixed URL:
 
-| Endpoint | Node | Currently | Hardware |
-|---|---|---|---|
-| <https://vllm-nimbus.carlboettiger.info> | nimbus | `qwen4-35b-a3b` — Qwen4-35B-A3B on the Basalt engine (v0.7.0, published pack), since 2026-12-09; Qwen3.8-Flash-Next on vLLM is at 0 (on Basalt it serves from nimbus3) | DGX Spark GB10 |
-| <https://vllm-nimbus2.carlboettiger.info> | nimbus2 + nimbus4 | `mimo-v2.6-flash` — MiMo-V2.6-Flash-MOPD, DFlash k=7, TP2 (since 2026-12-08; GLM-5.3-Flash and DeepSeek-V4-Flash-0731 at 0) | 2× Dell Pro Max GB10 |
-| <https://vllm-nimbus3.carlboettiger.info> | nimbus3 | `qwen3.8` — Qwen3.8-Flash-Next on the Basalt engine (v0.7.0), 196K context, since 2026-12-11, until nimbus3's hardening trip (Inkling-2-Mini at 0) | Dell Pro Max GB10 |
-| <https://whisper-cirrus.carlboettiger.info> | cirrus | **speech-to-text**, several models | 2× Quadro RTX 8000 (48 GB each) |
-| <https://vllm-cirrus.carlboettiger.info> | cirrus | *nothing* — see below | — |
+| Endpoint | Node(s) | Hardware |
+|---|---|---|
+| <https://vllm-nimbus.carlboettiger.info> | nimbus | DGX Spark GB10 |
+| <https://vllm-nimbus2.carlboettiger.info> | nimbus2 + nimbus4 (TP2), or nimbus2 alone | 2× Dell Pro Max GB10 |
+| <https://vllm-nimbus3.carlboettiger.info> | nimbus3 | Dell Pro Max GB10 |
+| <https://whisper-cirrus.carlboettiger.info> | cirrus | **speech-to-text**, several models; 2× Quadro RTX 8000 (48 GB each) |
+| <https://vllm-cirrus.carlboettiger.info> | cirrus | no LLM: cirrus serves speech-to-text, so this returns 503 |
 
-**cirrus is an ASR node now (2026-09-21).** Turing cards are not competitive with the
-GB10s for LLM inference, but they are excellent at speech recognition, so `qwen3-8` was
-scaled to 0 and cirrus was given over to speech-to-text — see
-[Speech-to-text on cirrus](#speech-to-text-on-cirrus). `vllm-cirrus.carlboettiger.info`
-therefore has no backend and returns 503; the Service, Ingress and certificate are kept
-so that scaling `qwen3-8` back to 1 restores it with no DNS or cert churn. Send LLM
-traffic to `vllm-nimbus`.
+Which model is up on each is cluster state, not something this file records:
+`./status.sh` lists the active set below with the replicas of each model, and
+`curl .../v1/models` on an endpoint gives the model id it is serving.
+
+**cirrus is an ASR node.** Turing cards are not competitive with the GB10s for LLM
+inference but are excellent at speech recognition — see
+[Speech-to-text on cirrus](#speech-to-text-on-cirrus). The `vllm-cirrus` Service, Ingress
+and certificate are kept so that scaling `qwen3-8` back to 1 restores it with no DNS or
+cert churn.
 
 All endpoints are OpenAI-compatible and require an API key:
 
@@ -24,6 +26,35 @@ All endpoints are OpenAI-compatible and require an API key:
 API_KEY=$(kubectl get secret vllm-api-key -n vllm -o jsonpath='{.data.api-key}' | base64 -d)
 curl -s https://vllm-nimbus.carlboettiger.info/v1/models -H "Authorization: Bearer $API_KEY"
 ```
+
+## Active set
+
+The models we serve, one recipe each: the best configuration we have measured for that model
+on that hardware. A model at `replicas: 0` is still in the set; GB10s rotate through these as
+memory is needed for other work, and scaling one up or down needs no PR. Decode is single
+stream (`bench-decode.py`), mean of its five workloads, then after a long prompt. Quality
+results live on the glen dashboard, not here.
+
+| Model (id) | Recipe | Node(s) | Engine | Context | Decode tok/s |
+|---|---|---|---|---:|---|
+| Qwen4-35B-A3B (`qwen4-35b-a3b`) | `qwen4-35b-a3b-nimbus.yaml` | nimbus | Basalt | 1M | 128; 88 after 120K |
+| Inkling-2-Mini (`inkling-2-mini`) | `inkling2-mini-nimbus3.yaml` | nimbus3 | Basalt | 262K | 66; 40 after 132K |
+| Qwen3.8-Flash-Next (`qwen3.8`) | `qwen38-flashnext-nimbus3.yaml` | nimbus3 | Basalt | 196K | 74; 61 after 120K |
+| Nemotron 3.5 Super (`nemotron-3.5-super`) | `nemotron35-super-nimbus2.yaml` | nimbus2 | vLLM 0.32 | 1M | 33–46 |
+| DeepSeek-V4.1-Flash-1214 (`deepseek-v41-flash-1214`) | `tensorfold-dsv41-1214-nimbus24.yaml` | nimbus2 + nimbus4 | TensorFold | 1M | 79.0; 61.5 after 114K |
+| MiMo-V2.6-Flash (`mimo-v2.6-flash`) | `mimo-v26-flash-nimbuspair.yaml` | nimbus2 + nimbus4 | vLLM 0.34 | 262K | 47.9; 27.8 after 126K |
+| GLM-5.3-Flash (`glm-5.3-flash`) | `glm53-flash-nimbus24.yaml` | nimbus2 + nimbus4 | vLLM, b12x + patches | 262K | 37.6; 33.1 after 126K |
+| Qwen3-8 | `qwen3-8-cirrus.yaml` | cirrus | vLLM | | |
+| Gemma 4 E2B | `gemma4-cirrus.yaml` | cirrus | vLLM | | |
+| speech-to-text (parakeet, whisper) | `stt-cirrus.yaml` | cirrus | speaches | | |
+
+**Keeping this set current.** When a new recipe beats the one in the table (a better engine,
+config or checkpoint for the same model), it takes over that model's file and the old one is
+deleted in the same PR. The recipe's header keeps the current configuration and its numbers,
+plus one line naming what it replaced and the commit to `git show` for it; git history holds
+the rest. Files are named for the model and node, not the engine. A model that leaves the set
+for good loses its row and its file. Build, fetch and copy jobs stay only while a recipe in
+the set needs them.
 
 ### Per-user keys (`llm-auth/`, #91)
 
@@ -42,39 +73,25 @@ If the hub is down, tokens seen in the last minute keep working and others get a
 
 ## Layout
 
+Besides the recipes in the active set:
+
 | File | What |
 |---|---|
 | `endpoints.yaml` | The Services, Ingresses and Traefik `ServersTransport` — the *stable* half |
-| `stt-cirrus.yaml` | **Current cirrus workload**: the speaches speech-to-text server (parakeet + whisper) |
-| `qwen3-8-cirrus.yaml`, `gemma4-cirrus.yaml` (google/gemma-4-E2B-it) | LLM Deployments on cirrus, both scaled to 0 since cirrus became an ASR node |
-| `basalt-qwen4-nimbus.yaml` | **Current** nimbus model (since 2026-12-09; nimbus3 2026-12-07..09, nimbus before): Qwen4-35B-A3B on Basalt (github.com/jesdga95/basalt, v0.7.0), engine comparison vs vLLM (cluster-ops#124) |
-| `basalt-flashnext-nimbus3.yaml` | Qwen3.8-Flash-Next on Basalt v0.7.0, 196K context, on nimbus3 since 2026-12-11 (on nimbus 2026-12-07..09 as an engine comparison vs `qwen38-flashnext-nimbus.yaml`, cluster-ops#125) |
-| `basalt-inkling2-nimbus3.yaml` | At 0 since 2026-12-07 (nimbus3 serves Qwen4): Inkling-2-Mini on Basalt on nimbus3 (engine comparison vs `inkling2-mini-nimbus3.yaml`, cluster-ops#125) |
-| `build-basalt-inkling2-nimbus3.yaml` | Builds Basalt v0.7.0 (inkling2) on nimbus3 and downloads the published Inkling .basalt pack, no GPU |
-| `build-basalt-qwen4-nimbus.yaml` | Builds Basalt v0.7.0 for sm_121 on nimbus and downloads the published Qwen4 .basalt pack |
-| `build-basalt-qwen4-nimbus3.yaml` | The same on nimbus3, in a tree beside the inkling2 build, no GPU |
-| `fetch-basalt-flashnext-nimbus.yaml` | Downloads Basalt's published Qwen3.8-Flash-Next pack (NVFP4-DQ6_K, 131.7 GB) onto nimbus for an engine comparison (cluster-ops#125) |
-| `copy-basalt-flashnext-lan.yaml` | Copies that pack from nimbus to nimbus3 over the 10G LAN |
-| `qwen4-35b-a3b-nimbus.yaml` | At 0 while Basalt is tested: Qwen4-35B-A3B NVFP4 (local-inference-lab), MTP k=3, n-gram table in unified memory, KV hard-capped |
-| `fetch-qwen4-35b-a3b-nimbus.yaml` | Fetches the three Qwen4 checkpoints (two NVFP4, official FP8) to nimbus |
-| `qwen36-35b-a3b-nimbus.yaml` | Previous nimbus model: Qwen3.6-35B-A3B NVFP4, MTP k=3 (at 0; rollback) |
-| `nemotron-lightning-nimbus.yaml` | Nemotron-3.5-Lightning NVFP4, DSpark k=3, 1M context (at 0) |
-| `qwen38-flashnext-nimbus.yaml` | Qwen3.8-Flash-Next NVFP4 (at 0), PLE table mmapped from NVMe (at 0 2026-10-29 to 2026-11-04 for the TensorFold pair) |
-| `qwen38-nimbus.yaml` | Previous nimbus model: Qwen3.8-27B NVFP4 (scaled to 0; kept as the rollback) |
-| `nemotron35-super-nimbus2.yaml` | nimbus2 single-GB10 model, **scaled to 0** 2026-10-28 for the DeepSeek pair: Nemotron 3.5 Super NVFP4 on one GB10, NVIDIA's Spark recipe with draft length 3 and 1M context. Measurements in the manifest header |
-| `deepseek-v4-flash-gb10pair.yaml` | At 0 since 2026-12-07 (the pair serves another model). nimbus2+nimbus4 TP2 pair, owns the `vllm-nimbus2` Service/Ingress: DeepSeek-V4-Flash-0731 (was -DSpark until 2026-10-28), TP2 head + worker. Start order matters — see the manifest header |
-| `mimo-v26-flash-nimbuspair.yaml` | **Current** nimbus2+nimbus4 model since 2026-12-08 (nimbus+nimbus3 2026-11-20..12-07): MiMo-V2.6-Flash-MOPD on stock vLLM 0.34, DFlash k=7, fp8 KV, TP2. Worker first, then head |
-| `copy-mimo-v26-flash-lan.yaml` | Copies the MiMo checkpoint between GB10s over the 10G LAN |
-| `glm53-flash-dd-nimbus24.yaml` | At 0 since 2026-12-08 (the pair serves MiMo again); was the nimbus2+nimbus4 model 2026-12-08: the b12x GLM recipe plus DevelopingDad's four qualified vLLM patches (adaptive MTP depth, resident expert scales), applied at start; +12% decode (cluster-ops#139) |
-| `glm53-flash-nimbus24.yaml` | At 0 since 2026-12-08 (baseline for the patched variant); nimbus2+nimbus4 TP2 2026-12-07/08 (nimbus+nimbus3 before): GLM-5.3-Flash FP4-Local, NVIDIA's 2x Spark recipe on eugr's b12x image, MTP k=5. Worker first, then head |
-| `fetch-glm53-flash.yaml` | Downloads the GLM checkpoint from HF onto each node of a pair |
-| `copy-glm53-flash-lan.yaml` | Copies the GLM checkpoint between GB10s over the 10G LAN (rsync, ~5 min), instead of re-downloading over the 1G uplink |
-| `build-flashnext-nimbus.yaml` | Builds the patched Flash-Next image **on nimbus** (hosted arm64 runners lack the disk), then push it to ghcr |
-| `drop-caches-nimbus.yaml` | Drops nimbus's page cache before a very large model load |
-| `bench-flashnext-nimbus.py` | Prefill/decode + concurrency benchmark, cold vs warm prefix (run inside the pod) |
-| `bench-qwen38-nimbus.sh` | Older decode/MTP benchmark for the 27B nimbus model |
+| `status.sh` | The active set with each model's replicas: which one is up on each node |
+| `build-basalt-qwen4-nimbus.yaml` | Builds Basalt v0.7.0 for sm_121 on nimbus and downloads the published Qwen4 pack |
+| `build-basalt-qwen4-nimbus3.yaml` | The `qwen4exp` build on nimbus3 (Flash-Next), beside the Inkling build |
+| `build-basalt-inkling2-nimbus3.yaml` | Builds Basalt v0.7.0 (inkling2) on nimbus3 and downloads the published Inkling pack |
+| `fetch-basalt-flashnext-nimbus.yaml`, `copy-basalt-flashnext-lan.yaml` | Download Basalt's Flash-Next pack (131.7 GB) onto nimbus, then copy it to nimbus3 over the 10G LAN |
+| `fetch-dsv41-1214-mia25.yaml`, `build-`/`import-`/`prepare-tensorfold-dsv41-1214.yaml`, `copy-dsv41-1214-fabric.yaml` | The DeepSeek 1214 prerequisites, in that order (see the recipe's header) |
+| `fetch-mimo-v26-nimbuspair.yaml`, `copy-mimo-v26-flash-lan.yaml` | MiMo checkpoint download, and copy between GB10s over the 10G LAN |
+| `fetch-glm53-flash.yaml`, `copy-glm53-flash-lan.yaml` | GLM checkpoint download, and copy between GB10s over the 10G LAN |
+| `vllm-pagecache-drop.yaml` | Page-cache drop and the DiffKV backport used by the vLLM pair recipes |
+| `drop-caches-nimbus.yaml` | Drops a node's page cache before a very large model load |
+| `basalt-output-cap.yaml` | The output-token cap wrapper the Basalt recipes run under |
+| `priorityclass.yaml` | `llm-serving`: models evict notebooks on the GB10s |
 | `dgx-spark-memory.md` | The full unified-memory analysis: measurements, KV-cache arithmetic, and why the cgroup limit is not a limit |
-| `Dockerfile.gemma4` | `vllm-openai:gemma4` + audio extras (`ghcr.io/boettiger-lab/vllm-gemma4-audio`) |
+| `Dockerfile.gemma4`, `dspark-image/`, `speaches-image/` | Image builds |
 | `up.sh` / `down.sh` | Apply the endpoints plus one model / remove models but keep the endpoints |
 | `llm-auth/` | Traefik ForwardAuth that accepts JupyterHub API tokens as per-user keys |
 | `secrets.sh` | Creates `vllm-api-key` and the HF token secret. **Git-ignored — holds real credentials** |
@@ -82,13 +99,19 @@ If the hub is down, tokens seen in the last minute keep working and others get a
 ## Switching models
 
 The URL belongs to the node, not the model. Every model Deployment carries the pod
-label `vllm-endpoint: <node>` (`cirrus`, `nimbus`, `nimbus3`), which is what the Service selects, so a
-switch is two scales and no ingress/DNS/cert churn:
+label `vllm-endpoint: <node>` (`cirrus`, `nimbus`, `nimbus2`, `nimbus3`), which is what the
+Service selects, so a switch is two scales and no ingress/DNS/cert churn. Scale the old one
+to 0 and let its pod go before scaling the new one up:
 
 ```bash
-kubectl scale -n vllm deployment/qwen3-8 --replicas=0
-kubectl scale -n vllm deployment/gemma4  --replicas=1
+kubectl -n vllm scale deploy/basalt-flashnext --replicas=0
+kubectl -n vllm wait --for=delete pod -l k8s-app=basalt-nimbus3-flashnext
+kubectl -n vllm scale deploy/basalt-inkling2  --replicas=1
 ```
+
+Deployment names are older than the file names (the Basalt Deployments are `basalt-*`); the
+recipe's header and `./status.sh` give each. TP2 pairs start rank 1 (the worker) first; the
+recipe headers say how.
 
 This applies to the LLM endpoints. The speech-to-text server on cirrus works the other
 way round — one Deployment, many models, chosen per request — see
@@ -96,19 +119,6 @@ way round — one Deployment, many models, chosen per request — see
 means sharing the cards with `stt`, which is fine for a small model (`stt` holds ~7 GB
 of a 48 GB card while a model is resident) but not for `qwen3-8`, which asks for 95 %
 of both. Scale `stt` to 0 first in that case.
-
-On nimbus the swap back to the 27B model is the same two scales:
-
-```bash
-kubectl scale -n vllm deployment/qwen38-flashnext --replicas=0
-kubectl scale -n vllm deployment/qwen38          --replicas=1   # rollback
-```
-
-Flash-Next claims **all 8** GPU slices, so `mcp-gpu-nimbus` must be scaled to 0
-first (`kubectl scale -n default deployment/mcp-gpu-nimbus --replicas=0`) or the
-pod stays Pending. Slices are a co-tenancy lock, not a memory partition — mcp-gpu
-only holds 178Mi — but with this model needing ~94 GiB of a 121.7 GiB pool,
-nothing else should be scheduled against the GPU.
 
 Don't run two models on one node at once — they would split traffic. GPU memory
 usually prevents it anyway. Model Deployments use `strategy: Recreate`: a rolling
@@ -316,149 +326,15 @@ LPDDR5X pool. Two consequences that repeatedly surprise people:
 2. **`nvidia.com/gpu: 8` is 8 time-slices of one GPU**, not 8 GPUs, and the slices
    share both compute and the memory pool. A slice is a co-tenancy slot, not a memory
    partition, so claiming slices frees no memory — it is how you tell the scheduler to
-   put nothing else on the GPU. Flash-Next claims all 8 for exactly that reason: it
-   needs ~94 GiB of the 121.7 GiB pool, so there is no room for a co-tenant even though
-   mcp-gpu itself only holds 178Mi. A smaller model should leave slices free instead.
+   put nothing else on the GPU. Every GB10 model claims all 8 for exactly that reason
+   (`priorityclass.yaml` explains how notebooks fit around them).
    See [`../../platform/nvidia/`](../../platform/nvidia/).
 
-Images differ too: nimbus is **aarch64**. Most models here run NGC's
-`nvcr.io/nvidia/vllm` (pull secret `ngc-pull`), but `vllm/vllm-openai` is **not**
-uniformly x86-only as this file used to claim — the `qwen38-flash-next` tag publishes a
-`linux/arm64` child in its manifest index, which is what makes Flash-Next possible at
-all (NGC 26.05 ships vLLM 0.21, whose registry has no `Qwen4ExpForConditionalGeneration`).
+Images differ too: the GB10s are **aarch64**, so every image a recipe pins must publish a
+`linux/arm64` child (`vllm/vllm-openai` does for its recent tags), and the Basalt recipes run
+an engine built on the node from a plain CUDA image.
 Weights live in a hostPath HF cache (~340 GB) rather than a PVC, because nimbus runs no
 storage plugin.
-
-## Qwen3.8-Flash-Next on one Spark
-
-Flash-Next is ~176B parameters (125B main + 51B n-gram, 6B active). The NVFP4
-checkpoint is **126 GiB — larger than nimbus's entire 121.7 GiB pool**, before any KV
-cache or the OS. 48 GiB of that is the FP8 PLE n-gram table, a pure lookup of which a
-token touches 16 rows.
-
-It runs here because [blazux/qwen3.8-Flash-DGX](https://github.com/blazux/qwen3.8-Flash-DGX)
-(Apache-2.0) patches vLLM to serve that table from NVMe via `mmap` instead of holding it
-resident. That is the *only* published approach that fits: recipes that keep the table —
-or a 4-bit requant of it, at ~109 GB — leave no room for k3s on this node.
-
-The checkpoint is **RadixArk's**, not NVIDIA's, and that is load-bearing: RadixArk shards
-the PLE into ten `model-plefp8-*` files, NVIDIA ships one 53.72 GB blob, and the mmap
-patch and its range guard expect the shards.
-
-### Measured on nimbus, 2026-09-08
-
-| | |
-|---|---|
-| weights resident (PLE mmapped) | 79.42 GiB |
-| consumed (weights + non-torch) | 85.95 GiB |
-| peak activation / CUDA graphs | 1.78 / 0.69 GiB |
-| KV cache (hard cap) | 8 GiB → 282,420 tokens |
-| max concurrency @ 262144 | 1.08× |
-| node MemAvailable, steady state | **11.3 GiB** |
-| weight load / engine init | 634 s / 100 s |
-| decode, single stream | ~23 tok/s (MTP=2, 69% acceptance) |
-| prefill, cold page cache | ~1,600 tok/s |
-| 38k-token prefix, cold → cached | 25.9 s → 4.0 s (95.7% hit) |
-
-**Why the KV cache is capped at 8 GiB.** Left to `--gpu-memory-utilization 0.82` alone,
-vLLM took 12.05 GiB of KV (425,802 tokens, 1.62×) and left the node at **7.64 GiB**
-MemAvailable — *below* `gpu-hang-watchdog`'s 8 GiB floor, which drops page cache at two
-consecutive sub-floor samples and SIGKILLs vLLM at three, one sample per minute. The
-cache-drop rung is the worse of the two for this model: it evicts the page cache the
-mmapped PLE table reads through, degrading prefill instead of failing loudly. 8 GiB of
-KV returns ~4 GiB and lands MemAvailable at 11.3 GiB.
-
-The `1.08×` figure bounds only simultaneous *262144-token* requests. KV is allocated per
-token, so ordinary traffic gets far more than one concurrent stream.
-
-If that proves too tight, `--kv-cache-dtype fp8_e4m3` buys ~1.9× the KV in the same
-8 GiB — full context and real concurrency, at a speed and quality cost. blazux ships it
-opt-in for that reason.
-
-### Measured throughput, 2026-09-08
-
-`bench-flashnext-nimbus.py`, run **inside the pod** against `localhost:8000`, so
-these exclude Traefik/TLS/WAN. Prefill and decode are separated by streaming: TTFT
-is the prefill wall, and the tokens after it over the time after it are the decode
-rate. 256 generated tokens per request, `temperature 0`.
-
-**Single stream.** Cold = unique prefix, warm = prefix already cached.
-
-| prompt | cold TTFT | cold prefill | warm TTFT | decode (cold/warm) |
-|---:|---:|---:|---:|---:|
-| 4,067 | 2.4 s | 1,684 tok/s | 1.5 s | 27.2 / 29.5 |
-| 16,008 | 9.5 s | 1,689 tok/s | 1.1 s | 26.9 / 29.5 |
-| 31,926 | 19.0 s | 1,682 tok/s | 2.0 s | 26.2 / 28.8 |
-| 63,767 | 39.1 s | 1,632 tok/s | 2.1 s | 26.7 / 29.5 |
-| 127,446 | 81.3 s | 1,568 tok/s | 2.1 s | 25.5 / 28.6 |
-
-Two properties matter more than the absolute numbers:
-
-- **Prefill is flat in context length** — 1,684 tok/s at 4k, 1,568 at 128k, across a
-  31x range. QSA sparse attention means no quadratic collapse. This is the opposite
-  of cirrus, whose prefill falls apart with length (issue #38).
-- **Decode is also flat** — ~26 tok/s at 4k and at 128k alike. Only 12 of 48 layers
-  are full attention; the other 36 are Gated DeltaNet linear attention whose state is
-  constant per sequence, so KV barely grows with context.
-
-Warm TTFT is ~2 s at *any* prompt size, so at 128k a cache hit is worth **38x**
-(81.3 s -> 2.1 s). MTP acceptance held 62-68% throughout.
-
-**Concurrency, 32k prompts.** All-cold is the pathological case; shared-prefix is
-what agentic traffic actually looks like (the geo-agent slice hit 84.9% prefix hits).
-
-| N | TTFT median, cold / shared | decode per stream, cold / shared | aggregate tok/s, cold / shared |
-|---:|---:|---:|---:|
-| 1 | 19.2 s / 2.0 s | 26.6 / 26.2 | 8.9 / 21.8 |
-| 2 | 33.6 s / 3.5 s | 22.8 / 23.3 | 11.4 / 35.0 |
-| 4 | 60.5 s / 6.0 s | 17.3 / 18.2 | 13.6 / **50.7** |
-| 8 | 91.3 s / 13.5 s | 15.7 / 17.8 | 14.1 / 52.1 |
-
-- **Prefix reuse is worth 3.7x aggregate throughput and ~7x TTFT** at N=8. It is the
-  single largest lever available, and it is client-side: keep the system prompt and
-  tool definitions byte-identical at the front of every turn.
-- **All-cold concurrency is prefill-bound, not decode-bound.** Eight cold 32k prompts
-  is 256k tokens of prefill at ~1,600 tok/s ~= 160 s, which is essentially the 145 s
-  wall observed. Aggregate throughput gains only 58% for 8x the load.
-- **`--max-num-seqs 4` is the right cap.** 4 -> 8 buys 3% aggregate (50.7 -> 52.1)
-  while median TTFT doubles and worst case reaches 25.6 s. Four is the knee.
-
-Benchmarking notes, learned the hard way: run the load **detached inside the pod**
-(`nohup setsid`) -- a client killed by a tool timeout leaves its request generating
-server-side and corrupts later measurements. Do not use `ignore_eos` on this
-checkpoint. Do not derive decode from `vllm:inter_token_latency`: under MTP that is
-per *step*, and a step emits up to 3 tokens.
-
-### Things that are easy to get wrong
-
-- **Prefix caching is correct here, but only because the image fixes it.** vLLM
-  overwrote `cache_config.block_size` with the smallest KV-group block while the Mamba
-  block is 1600, so a prefix hit restored an *all-zero* Mamba state and returned
-  silently wrong answers. Look for `Setting attention block size to 1600 tokens` and
-  `Mamba cache mode is set to 'align'` at startup. Do **not** enable prefix caching on
-  an unpatched image.
-- **Hit rates need blocks, not tokens.** With a 1600-token block, a ~1.6k-token prompt
-  shows 0% hit rate and looks broken. Test with tens of thousands of tokens.
-- **The PLE gather must stay outside CUDA graphs** — it is a CPU op plus a pageable
-  host→device copy. Hence `-cc.cudagraph_mode=PIECEWISE` and `vllm::ple_mmap_lookup` in
-  `splitting_ops`.
-- **`PREWARM` is off.** blazux streams the 48 GiB table into page cache at boot; with
-  ~11 GiB spare that would only thrash. The cost is a 2–3× slower first pass over a cold
-  region of the table, which is most of the gap between our ~1,600 tok/s prefill and
-  their ~2,400–2,900.
-- **The image lives in ghcr and is referenced by digest.** Do not leave it local
-  with `imagePullPolicy: Never` — k3s image GC may reclaim an unreferenced image,
-  and the recovery is a ~40 minute rebuild.
-  `.github/workflows/vllm-flashnext-image.yml` builds it on `ubuntu-24.04-arm`.
-  A hosted arm64 runner handles this fine: measured 145 GB of disk with 109 GB
-  free before cleanup, against an 18.7 GiB extracted base. (An earlier note here
-  claimed ~14 GB and used that to justify building on the node — wrong by an
-  order of magnitude, from a search result rather than a measurement.)
-  `build-flashnext-nimbus.yaml` remains as the offline fallback.
-  The one real blocker is ghcr package permissions: the package was first created
-  by a PAT push, so it is not linked to this repo and `GITHUB_TOKEN` gets
-  `denied: permission_denied: write_package` until the `k8s` repository is granted
-  Write under the package's *Manage Actions access* settings.
 
 ## Operational notes worth keeping
 
