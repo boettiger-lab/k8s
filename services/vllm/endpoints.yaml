@@ -38,9 +38,9 @@ metadata:
 spec:
   forwardingTimeouts:
     dialTimeout: 30s
-    responseHeaderTimeout: 600s
-    idleConnTimeout: 600s
-    readIdleTimeout: 600s
+    responseHeaderTimeout: 1200s
+    idleConnTimeout: 1200s
+    readIdleTimeout: 1200s
 
 ---
 # cirrus --- 2x Quadro RTX 8000.
