@@ -1,7 +1,7 @@
 # A default output cap for the Basalt recipes (Engine: Basalt in README.md's active set), like the vLLM
 # recipes' `--override-generation-config '{"max_new_tokens": 32768}'`.
 #
-# Basalt v0.7.0 has no setting for this. A request without max_tokens may generate up to the
+# Basalt has no setting for this (checked v0.7.0 and v0.10.0). A request without max_tokens may generate up to the
 # rest of the context, and some glen requests ran on for 154K-215K tokens (~20 min each).
 # `fit-max-tokens` only shortens an explicit max_tokens to fit the context; it adds no cap.
 #
@@ -9,9 +9,10 @@
 # after capping the output of requests that leave max_tokens unset (or 0 / -1) at
 # BASALT_DEFAULT_MAX_TOKENS. An explicit max_tokens is passed through unchanged, and the
 # context still bounds the cap. It covers chat, Anthropic messages and responses, which go
-# through Service._fit or Service._prepare_text. Raw /v1/completions (run_raw) is not capped.
-# Re-check both method names when changing Basalt's commit: the wrapper fails at start if
-# they are gone.
+# through Service._fit or Service._prepare_text (in serve/service_prompt.py's ServicePrompt from
+# v0.10.0). Raw /v1/completions (run_raw) is not capped. Re-check both methods when changing
+# Basalt's commit: the wrapper fails at start if they are gone, and it passes any further
+# arguments through (v0.10.0 added `force=` to _fit).
 #
 # Each Deployment mounts this at /etc/basalt-cap and runs, from its source tree:
 #   cd $SRC && exec .venv/bin/python /etc/basalt-cap/output_cap.py --engine-bin $SRC/bin/basalt \
@@ -35,14 +36,14 @@ data:
     def _unset(max_new):
         return max_new is None or max_new <= 0
 
-    def fit(self, ids, kwargs, max_new):
+    def fit(self, ids, kwargs, max_new, *args, **kw):
         unset = _unset(max_new)
-        ids, thinking, n = _fit(self, ids, kwargs, max_new)
+        ids, thinking, n = _fit(self, ids, kwargs, max_new, *args, **kw)
         return ids, thinking, min(n, CAP) if unset else n
 
-    def prepare_text(self, messages, tools, kwargs, max_new, force):
+    def prepare_text(self, messages, tools, kwargs, max_new, *args, **kw):
         unset = _unset(max_new)
-        prompt, thinking, n = _prepare_text(self, messages, tools, kwargs, max_new, force)
+        prompt, thinking, n = _prepare_text(self, messages, tools, kwargs, max_new, *args, **kw)
         if unset:
             n = min(n, CAP)
             prompt.max_new = n
