@@ -6,8 +6,9 @@
 #      references gets copied; chunks deleted in between are kept in history/.
 #   2. `sync`: `rclone sync` of (a) the S3 store on cirrus (rustfs-s3; MinIO until
 #      2026-11-18, same `offbox-read` key via the IAM import), every bucket EXCEPT
-#      the `public-*` buckets NRP's STAC catalog mirrors, and (b) the JuiceFS homes'
-#      chunk bucket `juicefs-homes` on the pilot RustFS.
+#      the `public-*` buckets NRP's STAC catalog mirrors and the scratch buckets in
+#      EXCLUDE_BUCKETS, and (b) the JuiceFS homes' chunk bucket `juicefs-homes` on
+#      the pilot RustFS.
 # They share one pod because zfs-localpv refuses a second mount of the volume
 # while another pod holds it: separate Jobs cannot overlap.
 #
@@ -122,6 +123,7 @@ data:
     if [ "$n" -eq 0 ] || [ $((n * 2)) -lt "$last" ]; then
       log "ERROR: source lists $n buckets, last good run saw $last. Refusing to sync."; exit 1
     fi
+    for x in $EXCLUDE_BUCKETS; do echo "$x"; done >> /tmp/skip.txt
     grep -vxF -f /tmp/skip.txt /tmp/src.txt > /tmp/todo.txt
     log "source: $n buckets; copying $(wc -l < /tmp/todo.txt)"
 
@@ -224,6 +226,11 @@ spec:
                 - {name: CATALOG_URL, value: "https://s3-west.nrp-nautilus.io/public-data/stac/catalog.json"}
                 - {name: HISTORY_DAYS, value: "90"}
                 - {name: MAX_DELETE, value: "5000"}
+                # Scratch buckets with their own expiry, not copied. public-output
+                # expires objects after 30 days: a copy would only keep them another
+                # HISTORY_DAYS in history/, and each expired batch over MAX_DELETE
+                # fails the run (2026-12-19..21).
+                - {name: EXCLUDE_BUCKETS, value: "public-output"}
                 # Homes chunks churn by design: JuiceFS deletes a file's slices a day
                 # after it leaves the trash (TrashDays=1): ~80k unreferenced objects a
                 # day while homes were being migrated. 5000 tripped on that and
