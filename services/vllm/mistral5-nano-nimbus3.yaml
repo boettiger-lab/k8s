@@ -1,0 +1,153 @@
+# Mistral 5 Nano Preview (95B, ~7B active) on one GB10, nimbus3, on the Basalt engine.
+# Serves the vLLM endpoint convention (`vllm-endpoint: nimbus3`, model id `mistral-5-nano`,
+# the vllm-api-key secret): one nimbus3 model at a time.
+#
+# Model: mistralai/NemoChonk-Nano-95B-A7B-Preview (Mistral 5 Ecosystem Open-Weight License, a
+# modified MIT with commercial terms). 72 sublayers: 32 DeltaProduct linear-attention mixers
+# (fixed-size state), 8 sparse attention layers (an indexer picks the best 2,048 earlier
+# positions), 28 MoE layers (512 experts, top 10) and 4 dense MLPs; an MTP block drafts. Native
+# context 1,048,576. Always reasons first; reasoning effort low / high (default) / max.
+# Basalt guide: github.com/jesdga95/basalt/blob/v0.10.0/docs/models/mistral5.md
+#
+# Engine and pack from build-basalt-mistral5-nimbus3.yaml: Basalt v0.10.0 @ a4cfc94f built for
+# sm_121 with `mistral5` (src/a4cfc94f7984-mistral5), and the published pack
+# jesdga/Mistral-5-Nano-Basalt @ 3a568342 (55.15 GiB, MXFP4 experts as released). They live on
+# nimbus3's hostPath, so the Deployment runs them from the same CUDA image the build used.
+#
+# Settings follow qwen4-35b-a3b-nimbus.yaml: int8 KV (Basalt's default here is fp8; int8 keeps
+# the same bytes and is what its speed tables use), the full 1M context, up to 4 requests at
+# once, MTP drafting at Basalt's default (--spec 4), no vision (text only, as the other lab
+# models; `"vision": "dynamic"` would add the 3.1 GiB encoder). KV is small on this model:
+# ~6.4 KB a position (6.4 GiB at 1M) plus 201 MiB of state a slot. Reserves as on nimbus: the
+# two together keep ~12 GiB clear, above gpu-hang-watchdog's 8 GiB floor.
+#
+# Measured 2026-12-22 on nimbus3 (Basalt v0.10.0, published pack), under gb10-load-watcher:
+#   Start: Basalt has no --gpu-plan dry run for mistral5 ("sizes its memory as it allocates").
+#   A first start straight after the 59 GB pack download aborted on direct reclaim (150K
+#   pages/min) with the page cache full and 5,611 compaction stalls since boot: run
+#   gb10-preload.sh and reboot when it says so. After a reboot (gate ok): load 52.0 GiB in
+#   10.4 s, all 512 experts a layer on the card (46.2 GiB MXFP4), 4.3 GiB other weights,
+#   1.5 GiB embedding in RAM; KV pool 7.2 GiB for 4 slots x 1M. Expert cache hits 100%.
+#   decode (bench-decode.py, single stream): mean 55.2 tok/s (code 57.4, math 64.0, json 59.7,
+#   prose 46.3, agent 48.8); 49.7 tok/s after a 126K-token prompt (sparse attention: long
+#   context barely slows it). Basalt's tables say 283 on an RTX 5090; the gap is memory
+#   bandwidth (273 GB/s against ~1.8 TB/s), not a fallback: MTP accepts ~2.2 tokens a window.
+#   prefill: 126K prompt TTFT 45.9 s (~2.75K tok/s); a 517K prompt read at ~1.8K tok/s (289 s).
+#   4 concurrent ~245K-token prompts, each with its own code word: all 4 recalled, 333 s wall
+#   (the reads take turns). A short request sent during the 517K read: first token in 9.7 s.
+#   MemAvailable min 39.0 GiB over these tests; no direct reclaim or swap.
+#   Tool calls (`tool_calls`) and reasoning (`reasoning_content`) parse. glen numeric not yet run.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: basalt-mistral5-config
+  namespace: vllm
+data:
+  basalt_config.json: |
+    {
+      "version": 2,
+      "models": [
+        {
+          "alias": "mistral-5-nano",
+          "model": "/basalt/packs/jesdga-mistral5-3a56834/Mistral-5-Nano-Preview-MXFP4.basalt",
+          "gpu": "0",
+          "kv": "int8",
+          "max-context": 1048576,
+          "max-running": 4
+        }
+      ],
+      "engine": {
+        "vram-reserve-mib": 6144,
+        "ram-reserve-mib": 6144
+      },
+      "server": {
+        "host": "0.0.0.0",
+        "port": 8000
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: basalt-mistral5
+  namespace: vllm
+  labels:
+    k8s-app: basalt-nimbus3-mistral5
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      k8s-app: basalt-nimbus3-mistral5
+  template:
+    metadata:
+      labels:
+        k8s-app: basalt-nimbus3-mistral5
+        vllm-endpoint: nimbus3
+        # /metrics is behind the API key (api-key covers it, not only /v1/*), so the
+        # vllm-auth job scrapes it with the key (prometheus-values.yaml). Basalt answers
+        # Prometheus's Accept header with text format, `basalt_*` names.
+        metrics-auth: bearer
+    spec:
+      priorityClassName: llm-serving   # evicts GB10 notebooks (priorityclass.yaml)
+      nodeSelector:
+        kubernetes.io/hostname: nimbus3
+      tolerations:
+      - key: dedicated
+        operator: Equal
+        value: gb10
+        effect: NoSchedule
+      runtimeClassName: nvidia
+      containers:
+      - name: basalt
+        image: nvidia/cuda:13.4.3-devel-ubuntu24.04@sha256:5626a7d0ecafe3e7c115a452f6b05f20f214f8509346196a7835b205dc5b7fd9
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 8000
+          name: http
+        env:
+        - name: VLLM_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: vllm-api-key
+              key: api-key
+        - {name: HOME, value: /basalt/home}
+        command: ["/bin/bash", "-c"]
+        args:
+        - |
+          set -euo pipefail
+          # The venv's python links the image's python3; the runtime needs nothing else.
+          command -v python3 >/dev/null || { apt-get update -q && apt-get install -y -q --no-install-recommends python3; }
+          # basalt-output-cap.yaml: what `basalt serve` runs, with a 32K default output cap.
+          SRC=/basalt/src/a4cfc94f7984-mistral5
+          cd "$SRC"
+          exec .venv/bin/python /etc/basalt-cap/output_cap.py --engine-bin "$SRC/bin/basalt" \
+            --config /etc/basalt/basalt_config.json --api-key "$VLLM_API_KEY"
+        resources:
+          requests:
+            cpu: 4
+            memory: 108Gi   # whole-node scheduler accounting, as for the vLLM models
+            nvidia.com/gpu: 8
+          limits:
+            cpu: 12
+            memory: 108Gi
+            nvidia.com/gpu: 8
+        volumeMounts:
+        - {name: basalt, mountPath: /basalt}
+        - {name: config, mountPath: /etc/basalt}
+        - {name: output-cap, mountPath: /etc/basalt-cap}
+        - {name: dshm, mountPath: /dev/shm}
+        readinessProbe:
+          # /health needs no key and reports load.percent. (/v1/* and /metrics need it.)
+          httpGet:
+            path: /health
+            port: 8000
+          initialDelaySeconds: 60
+          periodSeconds: 15
+          failureThreshold: 160
+      volumes:
+      - {name: basalt, hostPath: {path: /home/cboettig/.cache/basalt, type: Directory}}
+      - {name: config, configMap: {name: basalt-mistral5-config}}
+      - {name: output-cap, configMap: {name: basalt-output-cap}}
+      - {name: dshm, emptyDir: {medium: Memory, sizeLimit: 8Gi}}
