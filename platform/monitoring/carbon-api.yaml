@@ -85,6 +85,10 @@ data:
         "display_name": "Qwen4-35B-A3B NVFP4 · MTP · Basalt",
         "description": "35B-A3B MoE + 20B n-gram embedding, sparse attention, MTP speculative decoding. Served by vLLM (qwen4 image, MTP k=3) on 2026-12-03/04, by the Basalt engine since 2026-12-04 (on nimbus3 2026-12-07..09)"
       },
+      "mistral-5-nano@nimbus3": {
+        "display_name": "Mistral 5 Nano MXFP4 · MTP · Basalt",
+        "description": "Mistral 5 Nano Preview, 95B with ~7B active, DeltaProduct + sparse attention MoE. Basalt v0.10.0 with the published pack (MXFP4 experts as released), on nimbus3 since 2026-12-22"
+      },
       "inkling-2-mini@nimbus3": {
         "display_name": "Inkling-2-Mini NVFP4 · Basalt",
         "description": "Thinking Machines Inkling-2-Mini, reasoning effort medium. Served by vLLM (DSpark k=7) until 2026-12-04, by the Basalt engine since"

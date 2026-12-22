@@ -1,0 +1,84 @@
+# Build Basalt (github.com/jesdga95/basalt) on nimbus3 for Mistral 5 Nano and fetch its pack, for
+# mistral5-nano-nimbus3.yaml.
+#
+# - Basalt v0.10.0 (a4cfc94f, 2026-12-19; k8s#365), built for sm_121 with only `mistral5`, into
+#   src/a4cfc94f7984-mistral5 (the model list is in the name: nimbus3's plain src/a4cfc94f7984
+#   holds only museglimmer). The build makes the server's .venv itself (uv, the python_env
+#   target) and builds with Ninja.
+# - The pack is the published one, jesdga/Mistral-5-Nano-Basalt @ 3a568342 (59.2 GB, 55.15 GiB):
+#   Mistral's MXFP4 experts as released, MXFP8 projections, BF16 embedding/routers/vision tower,
+#   and the release's MTP block. Built from mistralai/NemoChonk-Nano-95B-A7B-Preview @ 9cd610c3.
+#   Needs Basalt >= 0.9.0.
+# - Everything lands on the hostPath /home/cboettig/.cache/basalt. A rerun skips what is done.
+# - nvcc needs no GPU, so the build itself requests none. The last step asks the new build for
+#   its memory plan (`basalt --gpu-plan`, a dry run that reads only the pack's header), which
+#   needs the card: hence the one GPU slice.
+#
+#   kubectl apply -f build-basalt-mistral5-nimbus3.yaml
+#   kubectl -n vllm logs -f job/build-basalt-mistral5-nimbus3
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: build-basalt-mistral5-nimbus3
+  namespace: vllm
+spec:
+  backoffLimit: 0
+  template:
+    spec:
+      restartPolicy: Never
+      nodeSelector:
+        kubernetes.io/hostname: nimbus3
+      tolerations:
+      - {key: dedicated, operator: Equal, value: gb10, effect: NoSchedule}
+      runtimeClassName: nvidia
+      containers:
+      - name: build
+        image: nvidia/cuda:13.4.3-devel-ubuntu24.04@sha256:5626a7d0ecafe3e7c115a452f6b05f20f214f8509346196a7835b205dc5b7fd9
+        env:
+        - {name: SHA, value: a4cfc94f798402d9895a55a68fdd3fafcc6ec429}   # tag v0.10.0
+        - {name: PACK_REPO, value: jesdga/Mistral-5-Nano-Basalt}
+        - {name: PACK_REV, value: 3a5683425369909fd2b9cb48fb8793567c6e156b}
+        - {name: PACK_DIR, value: /basalt/packs/jesdga-mistral5-3a56834}
+        - {name: PACK_FILE, value: Mistral-5-Nano-Preview-MXFP4.basalt}
+        - {name: PACK_SHA256, value: a4112e8130f4ac34979a4e3b41ef93327786e5cb85a8ccc64d8a25a653fcc200}
+        - {name: CUDACXX, value: /usr/local/cuda/bin/nvcc}
+        command: ["bash", "-c"]
+        args:
+        - |
+          set -euxo pipefail
+          df -h /basalt
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends git cmake g++ ninja-build python3 python3-venv python3-dev ca-certificates curl
+          SRC=/basalt/src/${SHA:0:12}-mistral5
+          if [ ! -x "$SRC/bin/basalt" ]; then
+            rm -rf "$SRC"
+            git clone https://github.com/jesdga95/basalt "$SRC"
+            cd "$SRC"
+            git checkout "$SHA"
+            cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=121 -DBASALT_MODELS=mistral5
+            # -j 8, not -j 20: nvcc is memory-hungry and the GB10s' history says leave headroom.
+            cmake --build build -j 8
+          fi
+          cd "$SRC"
+          ls -l bin/ .venv/bin/python
+          mkdir -p "$PACK_DIR" /basalt/home
+          F="$PACK_DIR/$PACK_FILE"
+          if [ ! -s "$F" ]; then
+            # A separate venv for the downloader, so the server's venv stays as pinned.
+            [ -x /basalt/hf-venv/bin/hf ] || { python3 -m venv /basalt/hf-venv && /basalt/hf-venv/bin/pip install -q huggingface_hub; }
+            /basalt/hf-venv/bin/hf download "$PACK_REPO" "$PACK_FILE" README.md \
+              --revision "$PACK_REV" --local-dir "$PACK_DIR"
+          fi
+          echo "$PACK_SHA256  $F" | sha256sum -c
+          ls -l "$PACK_DIR"
+          grep MemAvailable /proc/meminfo
+          bin/basalt --gpu-plan --model "$F" --gpu 0 --kv int8 --max-context 1048576 --max-running 4 \
+            --vram-reserve-mib 6144 --ram-reserve-mib 6144
+          df -h /basalt
+        resources:
+          requests: {cpu: "8", memory: 1Gi, nvidia.com/gpu: 1}
+          limits: {memory: 32Gi, nvidia.com/gpu: 1}
+        volumeMounts:
+        - {name: basalt, mountPath: /basalt}
+      volumes:
+      - {name: basalt, hostPath: {path: /home/cboettig/.cache/basalt, type: DirectoryOrCreate}}
