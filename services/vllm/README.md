@@ -142,8 +142,9 @@ curl -s https://whisper-cirrus.carlboettiger.info/v1/audio/transcriptions \
   -F response_format=text
 ```
 
-`GET /v1/models` lists what is resident; `GET /v1/registry?task=automatic-speech-recognition`
-lists the ~590 models speaches could fetch.
+`GET /v1/models` lists the models available. Each is pinned to a commit in
+`stt-cirrus.yaml` and the server runs offline, so `GET /v1/registry` and
+`POST /v1/models/{id}` do not work here: add a model to the init container instead.
 
 ### How one endpoint serves several models
 
@@ -192,9 +193,7 @@ Four pieces make that work:
   not editing the router.
 - **Dispatch by model-card metadata, not a hardcoded table.** Each executor owns an
   `HfModelFilter` (repo-name prefix plus HF task tag) and the router asks which filter
-  the requested id passes. That is also what makes
-  `GET /v1/registry?task=automatic-speech-recognition` able to enumerate ~590 models
-  from the Hub: each registry lists its own matching repos.
+  the requested id passes.
 - **A common handler protocol.** Both executors implement
   `handle_transcription_request`, so the router never learns that whisper is CTranslate2
   and parakeet is ONNX Runtime. Both runtimes live in one process and share one
@@ -230,10 +229,9 @@ LLM that wants the whole card pinned forever. Against that:
 |---|---|---|
 | `istupakov/parakeet-tdt-0.6b-v3-onnx` | the default: English, 25 European languages, bulk transcription | audio over ~6 min, `srt`/`vtt`/`verbose_json`, streaming |
 | `Systran/faster-whisper-large-v3` | long recordings, the other 74 languages, translation, timestamps, subtitles, streaming | nothing — it is the safe fallback, just slower |
-| `istupakov/parakeet-tdt-0.6b-v2-onnx` | English-only work where WER matters most | anything non-English. Not pre-fetched; first use downloads it |
+| `istupakov/parakeet-tdt-0.6b-v2-onnx` | English-only work where WER matters most | anything non-English |
 
-Only the first two are pre-fetched by the init container; any other registry model is
-one `POST /v1/models/{id}` away (but see the parakeet download bug below).
+The init container fetches these three and `deepdml/faster-whisper-large-v3-turbo-ct2`.
 
 ### Measured on cirrus, 2026-09-21
 
@@ -271,6 +269,12 @@ whisper is the safer choice everywhere else.
   predates the `onnx-asr` executor; the container has no `onnx_asr` module and no
   parakeet entries in its registry. The 0.9.0 line exists only as release candidates,
   so the manifest pins `0.9.0-rc.3-cuda-12.6.3`, the newest image published.
+- **An unpinned parakeet breaks when upstream pushes.** `onnx-asr` re-resolves the
+  repo's latest commit each time it loads the model and fetches it without the
+  `README.md` speaches needs, so the next request is a 500. The init container pins each
+  commit and writes the cache's `refs/main`, and `HF_HUB_OFFLINE=1` keeps the server on
+  it. The istupakov repos also rewrite history, so a pinned commit can disappear; the
+  init container then uses the cached copy.
 - **speaches' own download endpoint produces a broken parakeet.** It derives
   `allow_patterns` from the model's file list and omits `encoder-model.onnx.data` —
   a "successful" download is 110 MB of ONNX graph with 2.4 GB of weights missing
