@@ -20,6 +20,14 @@
 # add-user.sh passes it; it is kept as an annotation on the Secret, so a re-run
 # without LOGIN reuses it, and it defaults to QUEUE.
 #
+# The key can also write the user's folder QUEUE/ in bucket public-armada, which
+# anyone can read and list without a key (https://s3.carlboettiger.info/public-armada/).
+# That bucket is for outputs meant to leave the cluster: other workflows and NRP
+# jobs read or copy them anonymously, so no NRP credential is needed on cirrus.
+# One bucket serves every user and project (public-armada/QUEUE/PROJECT/...); a
+# user's key cannot write another user's folder. `add` creates the bucket and sets
+# its anonymous read policy if they are missing; `remove` leaves the folder.
+#
 # Jobs use it with envFrom on the Secret. It carries the key pair plus the endpoint
 # and an rclone remote named `rustfs`, so `rclone copy out rustfs:armada-QUEUE/x/`
 # and boto3 or the AWS CLI work without further configuration.
@@ -33,7 +41,7 @@ CMD=${1:-}; NAME=${2:-}
 [[ "$CMD" =~ ^(add|rotate|remove)$ && "$NAME" =~ ^[a-z0-9][a-z0-9-]{0,38}$ ]] \
   || { echo "usage: $0 add|rotate|remove QUEUE   (QUEUE: lowercase letters, digits, -)"; exit 1; }
 BUCKET=armada-$NAME RUSER=armada-$NAME POLICY=armada-$NAME-readwrite
-NS=armada-jobs SECRET=rustfs-armada-$NAME
+NS=armada-jobs SECRET=rustfs-armada-$NAME PUBLIC=public-armada
 LOGIN=${3:-$(kubectl -n "$NS" get secret "$SECRET" -o jsonpath='{.metadata.annotations.boettiger-lab/github-login}' 2>/dev/null || true)}
 LOGIN=${LOGIN:-$NAME}
 [[ "$LOGIN" =~ ^[A-Za-z0-9][A-Za-z0-9-]{0,38}$ ]] || { echo "bad GitHub login: $LOGIN"; exit 1; }
@@ -74,7 +82,7 @@ rc admin user rm s $RUSER || true
 rc admin policy rm s $POLICY || true
 EOF
   kubectl -n "$NS" delete secret "$SECRET" --ignore-not-found
-  echo "Removed $RUSER, $POLICY and $SECRET. Bucket $BUCKET and its data are kept."
+  echo "Removed $RUSER, $POLICY and $SECRET. Bucket $BUCKET and folder $PUBLIC/$NAME/ are kept."
   exit 0
 fi
 
@@ -99,6 +107,15 @@ kubectl -n "$NS" get secret "$SECRET" >/dev/null 2>&1 && NEWUSER=no
 KEY=$(openssl rand -hex 24)
 RESULT=$(rc_pod <<EOF || true
 rc bucket list s 2>/dev/null | grep -q " $BUCKET/" || rc bucket create s/$BUCKET
+rc bucket list s 2>/dev/null | grep -q " $PUBLIC/" || rc bucket create s/$PUBLIC
+cat > /tmp/anon.json <<'JSON'
+{"Version":"2012-10-17","Statement":[
+ {"Effect":"Allow","Principal":{"AWS":["*"]},"Action":["s3:GetBucketLocation","s3:ListBucket"],
+  "Resource":["arn:aws:s3:::$PUBLIC"]},
+ {"Effect":"Allow","Principal":{"AWS":["*"]},"Action":["s3:GetObject"],
+  "Resource":["arn:aws:s3:::$PUBLIC/*"]}]}
+JSON
+rc bucket anonymous set-json /tmp/anon.json s/$PUBLIC >/dev/null && echo PUBLIC-OK
 cat > /tmp/p.json <<'JSON'
 {"Version":"2012-10-17","Statement":[
  {"Effect":"Allow","Action":["s3:ListBucket","s3:ListBucketMultipartUploads","s3:GetBucketLocation"],
@@ -109,7 +126,12 @@ cat > /tmp/p.json <<'JSON'
  {"Effect":"Allow","Action":["s3:ListBucket","s3:ListBucketMultipartUploads"],"Resource":["arn:aws:s3:::users"],
   "Condition":{"StringLike":{"s3:prefix":["$LOGIN/","$LOGIN/*"]}}},
  {"Effect":"Allow","Action":["s3:GetObject","s3:PutObject","s3:DeleteObject","s3:AbortMultipartUpload","s3:ListMultipartUploadParts"],
-  "Resource":["arn:aws:s3:::users/$LOGIN/*"]}]}
+  "Resource":["arn:aws:s3:::users/$LOGIN/*"]},
+ {"Effect":"Allow","Action":["s3:GetBucketLocation"],"Resource":["arn:aws:s3:::$PUBLIC"]},
+ {"Effect":"Allow","Action":["s3:ListBucket","s3:ListBucketMultipartUploads"],"Resource":["arn:aws:s3:::$PUBLIC"],
+  "Condition":{"StringLike":{"s3:prefix":["$NAME/","$NAME/*"]}}},
+ {"Effect":"Allow","Action":["s3:GetObject","s3:PutObject","s3:DeleteObject","s3:AbortMultipartUpload","s3:ListMultipartUploadParts"],
+  "Resource":["arn:aws:s3:::$PUBLIC/$NAME/*"]}]}
 JSON
 rc admin policy create s $POLICY /tmp/p.json 2>&1 | tail -1
 if rc admin user info s $RUSER >/dev/null 2>&1; then
@@ -123,8 +145,8 @@ rc admin user ls s 2>&1 | grep -F "$RUSER (policies: $POLICY" && echo USER-OK
 EOF
 )
 echo "$RESULT"
-grep -q BUCKET-OK <<<"$RESULT" && grep -q USER-OK <<<"$RESULT" \
-  || { echo "FAILED: $BUCKET or $RUSER not set up (see above)"; exit 1; }
+grep -q BUCKET-OK <<<"$RESULT" && grep -q USER-OK <<<"$RESULT" && grep -q PUBLIC-OK <<<"$RESULT" \
+  || { echo "FAILED: $BUCKET, $PUBLIC or $RUSER not set up (see above)"; exit 1; }
 if grep -q USER-CREATED <<<"$RESULT"; then
   write_secret "$KEY"
 elif [ "$NEWUSER" = no ]; then
@@ -132,4 +154,4 @@ elif [ "$NEWUSER" = no ]; then
 elif [ "$NEWUSER" = yes ]; then
   echo "FAILED: $RUSER exists but Secret $SECRET does not; run: $0 rotate $NAME"; exit 1
 fi
-echo "Ready: bucket $BUCKET and folder users/$LOGIN/, Secret $SECRET in $NS."
+echo "Ready: bucket $BUCKET, folders users/$LOGIN/ and $PUBLIC/$NAME/ (public), Secret $SECRET in $NS."

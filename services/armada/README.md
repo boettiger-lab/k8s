@@ -107,7 +107,7 @@ keyring.
 Key constraints discovered through testing:
 
 - **Namespace:** `armada-jobs` (jobs must specify this explicitly)
-- **Queues:** one per user, named after their GitHub login, created by an owner with `./add-user.sh <github-login>`. Only that user (and lab owners) can submit to, cancel in or watch it. There is no per-queue cap; fair share decides which queue's job starts next (see [Backfill](#backfill-armada-fills-idle-hardware-and-gives-way-to-everything-else)). `test` is an owners-only smoke-test queue. `add-user.sh` also creates the user's bucket `armada-<queue>` and its key in Secret `rustfs-armada-<queue>` (`user-storage.sh`); `remove-user.sh` removes the queue and key and keeps the bucket.
+- **Queues:** one per user, named after their GitHub login, created by an owner with `./add-user.sh <github-login>`. Only that user (and lab owners) can submit to, cancel in or watch it. There is no per-queue cap; fair share decides which queue's job starts next (see [Backfill](#backfill-armada-fills-idle-hardware-and-gives-way-to-everything-else)). `test` is an owners-only smoke-test queue. `add-user.sh` also creates the user's bucket `armada-<queue>` and its key in Secret `rustfs-armada-<queue>` (`user-storage.sh`); the key can also write the user's folder `<queue>/` in the shared bucket `public-armada`, which anyone can read and list. `remove-user.sh` removes the queue and key and keeps the bucket and the public folder.
 - **Minimum resources:** `cpu: 1, memory: 1Gi` — smaller requests (e.g. cpu: 100m) are not scheduled
 - **No opportunistic priority class** — only `armada-default`, `armada-preemptible`, `armada-resilient`
 - **No pool annotation needed** — the default pool works without explicit annotation

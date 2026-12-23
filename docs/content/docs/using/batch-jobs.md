@@ -92,11 +92,10 @@ visible to cluster admins.
 
 Each queue comes with its own bucket on the lab's object store, named
 `armada-` followed by the queue name, and a key for it in the Secret
-`rustfs-armada-` followed by the queue name. The key can read, write and
-delete objects in that bucket and nothing else, so it is meant for a job's
-own results and checkpoints. Keep each project under its own prefix, such as
-`armada-your-github-login/my-project/`. Private input data comes with its own
-key.
+`rustfs-armada-` followed by the queue name. That bucket is private and is
+meant for a job's own results and checkpoints. Keep each project under its own
+prefix, such as `armada-your-github-login/my-project/`. Private input data
+comes with its own key.
 
 Load the Secret with `envFrom`. It sets the key, the endpoint and an rclone
 remote called `rustfs`, so rclone, boto3 and the AWS CLI need no further
@@ -108,6 +107,36 @@ configuration:
           envFrom:
             - secretRef: { name: rustfs-armada-your-github-login }
           command: ["sh", "-c", "python run.py && rclone copy out/ rustfs:armada-your-github-login/sweep-2026a/"]
+```
+
+### Public outputs
+
+The same key can write to your folder in the shared bucket `public-armada`,
+named after your queue: `public-armada/your-github-login/`. Anyone can read
+and list that bucket without a key, so it is the place for outputs that other
+workflows or other clusters pick up. Keep each project under its own prefix:
+
+```sh
+rclone copy out/ rustfs:public-armada/your-github-login/my-project/
+```
+
+Everything written there is public as soon as it is written. Never write
+licensed data, or anything derived from it, to `public-armada`.
+
+Other workflows read the files over HTTPS, for example in DuckDB or GDAL:
+
+```
+https://s3.carlboettiger.info/public-armada/your-github-login/my-project/results.parquet
+```
+
+To copy a folder to NRP, run rclone in an NRP pod (or anywhere else) with an
+anonymous remote for the source. No cirrus key is needed. The endpoint has to
+be quoted inside the remote, because it contains a colon:
+
+```sh
+rclone copy \
+  ":s3,provider=Other,endpoint='https://s3.carlboettiger.info':public-armada/your-github-login/my-project" \
+  nrp:your-bucket/my-project
 ```
 
 ## Scratch space
