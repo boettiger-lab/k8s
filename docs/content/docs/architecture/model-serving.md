@@ -32,7 +32,8 @@ The manifests are in
 [speaches](https://github.com/speaches-ai/speaches) serves OpenAI's
 transcription API from the workstation GPUs. It can hold several
 speech-recognition models at once and loads them on demand, so one endpoint
-serves Whisper and Parakeet families side by side.
+serves Whisper and Parakeet families side by side. Cohere Transcribe needs vLLM, so it
+has its own endpoint.
 
 ## Access
 

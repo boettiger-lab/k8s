@@ -8,6 +8,7 @@ Each GPU node, or TP2 pair of nodes, serves one model at a time at a fixed URL:
 | <https://vllm-nimbus2.carlboettiger.info> | nimbus2 + nimbus4 (TP2), or nimbus2 alone | 2× Dell Pro Max GB10 |
 | <https://vllm-nimbus3.carlboettiger.info> | nimbus3 | Dell Pro Max GB10 |
 | <https://whisper-cirrus.carlboettiger.info> | cirrus | **speech-to-text**, several models; 2× Quadro RTX 8000 (48 GB each) |
+| <https://transcribe-cirrus.carlboettiger.info> | cirrus | **speech-to-text**, Cohere Transcribe 2.0 |
 | <https://vllm-cirrus.carlboettiger.info> | cirrus | no LLM: cirrus serves speech-to-text, so this returns 503 |
 
 Which model is up on each is cluster state, not something this file records:
@@ -47,6 +48,7 @@ results live on the glen dashboard, not here.
 | Qwen3-8 | `qwen3-8-cirrus.yaml` | cirrus | vLLM | | |
 | Gemma 4 E2B | `gemma4-cirrus.yaml` | cirrus | vLLM | | |
 | speech-to-text (parakeet, whisper) | `stt-cirrus.yaml` | cirrus | speaches | | |
+| Cohere Transcribe 2.0 (`cohere-transcribe-2.0`) | `transcribe-cirrus.yaml` | cirrus | vLLM | | |
 
 **Keeping this set current.** When a new recipe beats the one in the table (a better engine,
 config or checkpoint for the same model), it takes over that model's file and the old one is
@@ -223,15 +225,40 @@ LLM that wants the whole card pinned forever. Against that:
   the first request after a restart against 0.67 s warm. `STT_MODEL_TTL` is the dial
   between holding VRAM and paying that again.
 
+### Cohere Transcribe
+
+`transcribe-cirrus.yaml` serves Cohere Transcribe 2.0 on vLLM, as a separate Deployment
+with its own host because speaches cannot run it. It uses GPU 1; `stt` normally lands on
+GPU 0. The request is the same with `-F model=cohere-transcribe-2.0`. For word timestamps
+add `-F response_format=verbose_json -F 'timestamp_granularities[]=word'`.
+
 ### Which model
 
 | Model | Use it for | Don't |
 |---|---|---|
-| `istupakov/parakeet-tdt-0.6b-v3-onnx` | the default: English, 25 European languages, bulk transcription | audio over ~6 min, `srt`/`vtt`/`verbose_json`, streaming |
+| `cohere-transcribe-2.0` (on `transcribe-cirrus`) | the default for its 14 languages (ar de el en es fr it ja ko nl pl pt vi zh), including long recordings and word timestamps | other languages, `srt`/`vtt` |
+| `istupakov/parakeet-tdt-0.6b-v3-onnx` | the 25 European languages Cohere lacks | audio over ~6 min, `srt`/`vtt`/`verbose_json`, streaming |
 | `Systran/faster-whisper-large-v3` | long recordings, the other 74 languages, translation, timestamps, subtitles, streaming | nothing — it is the safe fallback, just slower |
 | `istupakov/parakeet-tdt-0.6b-v2-onnx` | English-only work where WER matters most | anything non-English |
 
 The init container fetches these three and `deepdml/faster-whisper-large-v3-turbo-ct2`.
+
+### Measured on cirrus, 2026-12-24
+
+WER % on 150 random LibriSpeech **test-other** utterances, 20 FLEURS test sentences in each
+of de/es/fr/it/nl, and 13.2 min of concatenated LibriSpeech in one request. Whisper's text
+normalisers were used, so these do not compare directly with the September table below.
+
+| Model | English | de/es/fr/it/nl | 13.2 min English |
+|---|---:|---:|---:|
+| `cohere-transcribe-2.0` | **2.81** | **3.70** | **3.37** |
+| `parakeet-tdt-0.6b-v2` | 3.28 | — | — |
+| `parakeet-tdt-0.6b-v3` | 3.68 | 5.89 | over its limit |
+| `faster-whisper-large-v3` | 3.75 | 5.73 | 4.11 |
+
+Cohere's lead over parakeet v3 and whisper is outside the bootstrap 95 % interval on both
+clip sets; its lead over parakeet v2 is not. Cohere transcribed the 13.2 min in 2–3 s and
+a 53 min recording in 9 s, and answered 150 clips at 32 concurrent requests in 4.8 s.
 
 ### Measured on cirrus, 2026-09-21
 

@@ -1,0 +1,162 @@
+# Cohere Transcribe 2.0 on cirrus --- https://transcribe-cirrus.carlboettiger.info
+#
+# The most accurate speech-to-text model we have measured, for 14 languages: ar de el en
+# es fr it ja ko nl pl pt vi zh. It splits long recordings itself and gives word
+# timestamps. Use stt-cirrus.yaml (whisper) for any other language and for srt/vtt, which
+# this server does not produce.
+#
+#   curl .../v1/audio/transcriptions -F file=@a.wav -F model=cohere-transcribe-2.0
+#
+# It is a Deployment of its own because speaches cannot run it. Measurements are in
+# README.md, "Speech-to-text on cirrus".
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: transcribe
+  namespace: vllm
+  labels:
+    k8s-app: vllm-cirrus-transcribe
+spec:
+  replicas: 1
+  # GPU deployments must use Recreate: a rolling update would need memory on the card
+  # that the outgoing pod still holds.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      k8s-app: vllm-cirrus-transcribe
+  template:
+    metadata:
+      labels:
+        k8s-app: vllm-cirrus-transcribe
+    spec:
+      runtimeClassName: nvidia
+      nodeSelector:
+        kubernetes.io/hostname: cirrus
+      # Otherwise the Services in this namespace become VLLM_* variables, which vLLM warns about.
+      enableServiceLinks: false
+      containers:
+      - name: vllm
+        # vLLM's build for this model (tag cohere-asr-v2).
+        image: vllm/vllm-openai:cohere-asr-v2@sha256:e9017cae8e0c7ef40f68fe4dd811b355a327fb88bf5d0449b9e6d5f4b3480901
+        imagePullPolicy: IfNotPresent
+        args:
+        - CohereLabs/cohere-transcribe-2.0-vllm
+        - --revision
+        - faabecdb2427a8a7d2ea1715927cb8cf8caf4f25
+        - --served-model-name
+        - cohere-transcribe-2.0
+        # Turing has no bfloat16.
+        - --dtype
+        - float16
+        # The GPU is time-sliced with no memory cap, so this is the only limit on what
+        # vLLM takes from its neighbours. Measured peak is 14 GB of 48: the audio encoder
+        # uses some memory beyond this fraction.
+        - --gpu-memory-utilization
+        - "0.25"
+        - --max-num-seqs
+        - "32"
+        ports:
+        - containerPort: 8000
+          name: http
+        env:
+        # Stay off GPU 0, which stt and others share. The device plugin chooses the card
+        # for a one-GPU request and picks GPU 0; a request for 2 gets a slot on each card,
+        # and this uses only the second.
+        - name: CUDA_DEVICE_ORDER
+          value: PCI_BUS_ID
+        - name: CUDA_VISIBLE_DEVICES
+          value: "1"
+        - name: VLLM_USE_V2_MODEL_RUNNER
+          value: "1"
+        # Recordings up to 4000 s and 700 MB, from the model card.
+        - name: VLLM_MAX_AUDIO_DECODE_DURATION_S
+          value: "4000"
+        - name: VLLM_MAX_AUDIO_CLIP_FILESIZE_MB
+          value: "700"
+        - name: VLLM_MAX_AUDIO_DECODE_BYTES
+          value: "536870912"
+        - name: VLLM_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: vllm-api-key
+              key: api-key
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: http
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          timeoutSeconds: 5
+          failureThreshold: 60
+        volumeMounts:
+        - name: hf-cache
+          mountPath: /root/.cache/huggingface
+        - name: dshm
+          mountPath: /dev/shm
+        resources:
+          requests:
+            cpu: 2
+            memory: 8Gi
+            nvidia.com/gpu: 2
+          limits:
+            cpu: 8
+            memory: 24Gi
+            nvidia.com/gpu: 2
+      volumes:
+      - name: hf-cache
+        hostPath:
+          path: /home/cboettig/.cache/huggingface
+          type: DirectoryOrCreate
+      - name: dshm
+        emptyDir:
+          medium: Memory
+          sizeLimit: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: transcribe-service
+  namespace: vllm
+  labels:
+    k8s-app: vllm-cirrus-transcribe
+spec:
+  type: ClusterIP
+  ports:
+    - port: 8000
+      targetPort: http
+      protocol: TCP
+      name: http
+  selector:
+    k8s-app: vllm-cirrus-transcribe
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: transcribe-ingress
+  namespace: vllm
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-production
+    external-dns.kubernetes.io/cloudflare-proxied: "false"
+    traefik.ingress.kubernetes.io/service.servertransport: vllm-vllm-long-timeout@kubernetescrd
+    # Per-user keys: JupyterHub API tokens, plus the shared key for now (llm-auth/).
+    traefik.ingress.kubernetes.io/router.middlewares: vllm-llm-auth@kubernetescrd
+  labels:
+    app: vllm-cirrus-transcribe
+spec:
+  ingressClassName: traefik
+  rules:
+  - host: transcribe-cirrus.carlboettiger.info
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: transcribe-service
+            port:
+              number: 8000
+  tls:
+  - hosts:
+    - transcribe-cirrus.carlboettiger.info
+    secretName: transcribe-cirrus-tls
