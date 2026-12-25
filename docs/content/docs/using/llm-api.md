@@ -72,6 +72,4 @@ curl -s -H "Authorization: Bearer $API_KEY" \
   https://whisper-cirrus.carlboettiger.info/v1/audio/transcriptions
 ```
 
-`GET /v1/models` lists the models currently loaded, and
-`GET /v1/registry?task=automatic-speech-recognition` lists the ones that can be
-loaded on request.
+`GET /v1/models` lists the models available.
