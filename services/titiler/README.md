@@ -6,7 +6,7 @@ GETs — no pre-rendering, no state.
 
 | | NRP Nautilus | cirrus (here) |
 |---|---|---|
-| Manifests | [boettiger-lab/nautilus/titiler](https://github.com/boettiger-lab/nautilus/tree/main/titiler) | `cirrus/` |
+| Manifests | [SchmidtDSE/titiler-nrp](https://github.com/SchmidtDSE/titiler-nrp) | `services/titiler/` |
 | URL | https://titiler.nrp-nautilus.io | https://titiler.carlboettiger.info |
 | Namespace | `espm-157` | `titiler` |
 | Replicas | 3 | 2 |
@@ -23,7 +23,7 @@ the limits instead. `GDAL_CACHEMAX` drops to 512 MB/worker to match.
 ## Deploy
 
 ```bash
-cd cirrus && ./up.sh
+cd services/titiler && ./up.sh
 ```
 
 ## Usage
@@ -40,7 +40,24 @@ Note that TiTiler fetches the COG from whatever URL the *client* supplies, so a
 COG on the in-cluster object store is still fetched over its public
 `s3.carlboettiger.info` address (hairpinning out through Traefik and back).
 
+## Named colormaps
+
+`colormap_name` accepts TiTiler's built-in names and any colormap stored as
+`<name>.json` in the public bucket at `TITILER_COLORMAP_URL`, the same files that
+NRP's server uses. A new colormap needs only an upload, with no restart. Give a
+changed colormap a new name, because each worker keeps a fetched file for an hour.
+
+`colormaps_bucket.py` adds this to the image's app. `up.sh` mounts it from a
+ConfigMap and restarts the pods when the file changes. The copy in
+SchmidtDSE/titiler-nrp imports `httpx`, which this image does not include, so it
+cannot be used here as is.
+
+The bucket is on NRP's object store. If that store is also down, only the built-in
+names and the colormaps a worker has already fetched will work.
+
 ## Consumers
 
+- [`glen`](https://github.com/SchmidtDSE/glen) uses the cirrus instance as the
+  backup for apps on `titiler.nrp-nautilus.io`.
 - [`bosl-high-seas`](https://github.com/boettiger-lab/bosl-high-seas) —
   `layers-input.cirrus.json` sets `titiler_url` to the cirrus instance.
