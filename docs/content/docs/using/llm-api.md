@@ -62,6 +62,21 @@ your token as the key, and the model id from `/v1/models`.
 
 ## Speech-to-text
 
+There are two endpoints, both OpenAI's audio transcription API.
+
+`https://transcribe-cirrus.carlboettiger.info/v1` serves Cohere Transcribe. Start here for
+Arabic, Chinese, Dutch, English, French, German, Greek, Italian, Japanese, Korean, Polish,
+Portuguese, Spanish or Vietnamese. It takes recordings of about an hour and can return
+word timestamps.
+
+```bash
+curl -s -H "Authorization: Bearer $API_KEY" \
+  -F file=@talk.mp3 -F model=cohere-transcribe-2.0 \
+  https://transcribe-cirrus.carlboettiger.info/v1/audio/transcriptions
+```
+
+Use the second endpoint for other languages, or for subtitles (`srt` or `vtt`) with Whisper.
+
 `https://whisper-cirrus.carlboettiger.info/v1` serves OpenAI's audio
 transcription API. Despite the hostname, it serves several speech-recognition
 model families (Whisper and Parakeet). You pick one per request.

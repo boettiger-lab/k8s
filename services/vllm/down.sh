@@ -12,7 +12,7 @@ set -euo pipefail
 
 if [[ "${1:-}" == "--all" ]]; then
   kubectl delete deployment -n vllm qwen3-8 gemma4 basalt-qwen4 basalt-inkling2 basalt-flashnext \
-    tensorfold-1214-r0 tensorfold-1214-r1 stt --ignore-not-found
+    tensorfold-1214-r0 tensorfold-1214-r1 stt transcribe --ignore-not-found
   kubectl delete -f endpoints.yaml --ignore-not-found
   echo "Endpoints removed too (DNS records and certs will need re-issuing on next up)."
 else
@@ -22,6 +22,8 @@ else
     # `delete -f` would take the endpoint and its certificate with it. Drop only the
     # workload, same as for the model manifests.
     kubectl delete deployment -n vllm stt --ignore-not-found
+  elif [[ "$MODEL_MANIFEST" == "transcribe-cirrus.yaml" ]]; then
+    kubectl delete deployment -n vllm transcribe --ignore-not-found
   else
     kubectl delete -f "$MODEL_MANIFEST" --ignore-not-found
   fi
@@ -30,5 +32,6 @@ else
   echo "  https://vllm-nimbus2.carlboettiger.info"
   echo "  https://vllm-nimbus3.carlboettiger.info"
   echo "  https://whisper-cirrus.carlboettiger.info"
+  echo "  https://transcribe-cirrus.carlboettiger.info"
 fi
 # The API key secret is left alone; clients keep working across a model swap.
