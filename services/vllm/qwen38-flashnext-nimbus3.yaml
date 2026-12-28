@@ -9,7 +9,7 @@
 # and 124de2f:services/vllm/README.md.
 #
 # Engine: nimbus3's v0.7.0 `qwen4exp` build, src/bf55f01d0fca-qwen4 (build-basalt-qwen4-
-#   nimbus3.yaml; `qwen4exp` covers Flash-Next). nimbus3's src/bf55f01d0fca is Inkling-only.
+#   nimbus3.yaml; `qwen4exp` covers Flash-Next).
 # Pack: jesdga/Qwen3.8-Flash-Next-Basalt @ ba4f945, fetched onto nimbus by
 #   fetch-basalt-flashnext-nimbus.yaml and copied to nimbus3 by copy-basalt-flashnext-lan.yaml:
 #   Qwen3.8-FN-NVFP4-DQ6_K.basalt (131,681,979,197 B, sha256 177f9b70...5fad33): NVIDIA's NVFP4
