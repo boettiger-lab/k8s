@@ -1,23 +1,27 @@
 # Build Basalt (github.com/jesdga95/basalt) on nimbus and fetch its Qwen4-35B-A3B pack, for
-# qwen4-35b-a3b-nimbus.yaml (cluster-ops#124). Basalt is a single-user inference engine for
+# basalt-qwen4-nimbus.yaml (cluster-ops#124). Basalt is a single-user inference engine for
 # Blackwell (sm_120 cards, and sm_121 GB10s).
 #
-# - Basalt v0.7.0 (bf55f01d, 2026-12-05), the first release with Qwen4 (#1242, #1263, #1284).
-#   Built for sm_121 with only `qwen4exp`. `basalt serve` needs Python >= 3.12 from 0.7.0 on;
-#   the image's Ubuntu 24.04 python3 is 3.12.
+# - Basalt v0.10.0 (a4cfc94f, 2026-12-19; k8s#365), built for sm_121 with only `qwen4exp`
+#   (Qwen4-35B-A3B and Flash-Next). The tree is src/a4cfc94f7984-qwen4exp: the model list is in
+#   the name, because nimbus3's plain src/a4cfc94f7984 holds only museglimmer.
+# - From v0.8 the build makes the server's .venv itself (`uv sync --locked`, the python_env
+#   target) and builds with Ninja; requirements.txt is gone.
 # - The pack is the published one, jesdga/Qwen4-35B-A3B-Basalt @ 6c7102b (34.4 GB): calibrated
 #   NVFP4 experts, int8 dense projections and head, FP8 hyper-connections, an IQ4_NL n-gram
 #   table, and two drafters (the MTP head and RadixArk's DFlash 2, the default on one card).
-#   Against BF16 (Basalt's quality suite v2): KLD 0.072, top-1 93.7%.
-# - History: the first deployment (2026-12-04) ran PR #1263 @ b26f3a34 with a pack this Job
-#   converted from RadixArk/Qwen4-35B-A3B-NVFP4 (46.2 GB, Q6_K/Q8_0 dense, MTP only, KLD 0.089).
-#   Both stay on the hostPath (src/b26f3a34bf33, packs/Qwen4-35B-A3B-NVFP4.basalt) as a
-#   rollback; `git show f04e25b:services/vllm/build-basalt-qwen4-nimbus.yaml` has that Job.
-# - Everything lands on a hostPath, /home/cboettig/.cache/basalt: src/<sha> (the tree with bin/
-#   and .venv, which is the install root), packs/, and home/. A rerun skips whatever is
-#   already done.
-# - nvcc needs no GPU, but nimbus's memory requests are full while a model serves, so scale
-#   the nimbus model to 0 first (the GPU request holds the box for the build).
+#   Against BF16 (Basalt's quality suite v2): KLD 0.072, top-1 93.7%. The .basalt format is
+#   still version 2 at v0.10.0, so the same pack serves.
+# - History: v0.7.0 (bf55f01d, 2026-12-05; src/bf55f01d0fca) served from 2026-12-06 and stays
+#   on the hostPath as the rollback; `git show 3859169:services/vllm/build-basalt-qwen4-nimbus.yaml`
+#   has that Job. Before it, PR #1263 @ b26f3a34 with a pack converted from
+#   RadixArk/Qwen4-35B-A3B-NVFP4 (src/b26f3a34bf33, packs/Qwen4-35B-A3B-NVFP4.basalt;
+#   `git show f04e25b:services/vllm/build-basalt-qwen4-nimbus.yaml`).
+# - Everything lands on a hostPath, /home/cboettig/.cache/basalt: src/<tree> (bin/ and .venv,
+#   the install root), packs/, and home/. A rerun skips whatever is already done.
+# - nvcc needs no GPU, so the Job requests none and only a token of memory: it builds beside
+#   the serving model. The 24Gi limit and -j 6 keep the build's cgroup well inside nimbus's
+#   ~54 GiB MemAvailable while Qwen4 serves; an OOM kills the build, not the box.
 #
 #   kubectl apply -f build-basalt-qwen4-nimbus.yaml
 #   kubectl -n vllm logs -f job/build-basalt-qwen4-nimbus
@@ -35,12 +39,11 @@ spec:
         kubernetes.io/hostname: nimbus
       tolerations:
       - {key: dedicated, operator: Equal, value: gb10, effect: NoSchedule}
-      runtimeClassName: nvidia
       containers:
       - name: build
         image: nvidia/cuda:13.4.3-devel-ubuntu24.04@sha256:5626a7d0ecafe3e7c115a452f6b05f20f214f8509346196a7835b205dc5b7fd9
         env:
-        - {name: SHA, value: bf55f01d0fcaa512f683524e24eaae744f4209d8}   # tag v0.7.0
+        - {name: SHA, value: a4cfc94f798402d9895a55a68fdd3fafcc6ec429}   # tag v0.10.0
         - {name: PACK_REPO, value: jesdga/Qwen4-35B-A3B-Basalt}
         - {name: PACK_REV, value: 6c7102b35b5ab96076652f771ad25fb6df8d5062}
         - {name: PACK_DIR, value: /basalt/packs/jesdga-qwen4-6c7102b}
@@ -52,20 +55,19 @@ spec:
           set -euxo pipefail
           df -h /basalt
           apt-get update -q
-          apt-get install -y -q --no-install-recommends git cmake g++ python3 python3-venv python3-dev ca-certificates
-          SRC=/basalt/src/${SHA:0:12}
+          apt-get install -y -q --no-install-recommends git cmake g++ ninja-build python3 python3-venv python3-dev ca-certificates curl
+          SRC=/basalt/src/${SHA:0:12}-qwen4exp
           if [ ! -x "$SRC/bin/basalt" ]; then
             rm -rf "$SRC"
             git clone https://github.com/jesdga95/basalt "$SRC"
             cd "$SRC"
             git checkout "$SHA"
-            cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=121 -DBASALT_MODELS=qwen4exp
-            # -j8, not -j20: nvcc is memory-hungry and the GB10s' history says leave headroom.
-            cmake --build build -j8
+            cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=121 -DBASALT_MODELS=qwen4exp
+            # -j 6, not -j 20: nvcc is memory-hungry and Qwen4 serves on this box meanwhile.
+            cmake --build build -j 6
           fi
           cd "$SRC"
-          ls -l bin/
-          [ -x .venv/bin/python ] || { python3 -m venv .venv && .venv/bin/pip install -q -r requirements.txt; }
+          ls -l bin/ .venv/bin/python
           mkdir -p "$PACK_DIR" /basalt/home
           F="$PACK_DIR/Qwen4-35B-A3B-NVFP4.basalt"
           if [ ! -s "$F" ]; then
@@ -78,8 +80,8 @@ spec:
           ls -l "$PACK_DIR"
           df -h /basalt
         resources:
-          requests: {cpu: "8", memory: 16Gi, nvidia.com/gpu: 8}
-          limits: {memory: 64Gi, nvidia.com/gpu: 8}
+          requests: {cpu: 500m, memory: 256Mi}
+          limits: {memory: 24Gi}
         volumeMounts:
         - {name: basalt, mountPath: /basalt}
       volumes:

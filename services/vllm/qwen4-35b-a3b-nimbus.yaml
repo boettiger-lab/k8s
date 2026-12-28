@@ -9,10 +9,11 @@
 # host's MemAvailable, because the GPU shares the memory pool. glen quality matters as much
 # as speed here.
 #
-# The engine and pack come from build-basalt-qwen4-nimbus.yaml: Basalt v0.7.0 @ bf55f01d,
-# built for sm_121 (src/bf55f01d0fca, the tree Flash-Next also runs on nimbus), and the
-# published pack jesdga/Qwen4-35B-A3B-Basalt @ 6c7102b. On nimbus3 the same build sits in
-# src/bf55f01d0fca-qwen4 (build-basalt-qwen4-nimbus3.yaml). They live on the node's hostPath, so the Deployment runs them from the same CUDA image the build used.
+# The engine and pack come from build-basalt-qwen4-nimbus.yaml: Basalt v0.10.0 @ a4cfc94f
+# (k8s#365), built for sm_121 with `qwen4exp` (src/a4cfc94f7984-qwen4exp), and the published
+# pack jesdga/Qwen4-35B-A3B-Basalt @ 6c7102b. The v0.7.0 tree (src/bf55f01d0fca, measured
+# below until 2026-12-14) stays on nimbus as the rollback: put it back in SRC. Both live on
+# the node's hostPath, so the Deployment runs them from the same CUDA image the build used.
 #
 # Settings match the vLLM test where they can (int8 KV, nearest to vLLM's fp8; no vision),
 # except that up to 4 requests run at once (max-running 4 since 2026-12-14, below). Drafting is the default: on one card that is the pack's
@@ -67,6 +68,20 @@
 #   ~55.6 idle); no swap.
 #   A 389K-token prompt read still blocks a short request (TTFT 65.9 s): it did not go first at
 #   a chunk boundary as Basalt's docs describe, so one huge prompt still stalls everyone.
+#
+# Basalt v0.10.0, measured 2026-12-22 on nimbus (k8s#365), same pack and config (`basalt config
+#   check` passes; `--gpu-plan` said it fits). Start: 19.1 GiB on the GPU plus 17.4 GiB "ram"
+#   experts, yet MemAvailable idles at 58.9 GiB, higher than v0.7.0's 55.6, so the RAM copy is
+#   not extra memory on a GB10. Elastic KV ceiling 46.8 GiB (4 slots x 1M).
+#   decode (bench-decode.py, single stream): mean 147.4 tok/s (code 153.3, math 207.1, json
+#   149.1, prose 104.6, agent 122.7); 101.1 tok/s after a 120K-token prompt (v0.7.0: 127.6 and
+#   87.7). 120K prompt TTFT 17.6 s, unchanged.
+#   4 concurrent ~245K-token prompts, each with its own code word: all 4 recalled, 160 s wall;
+#   MemAvailable min 45.6 GiB (v0.7.0: 46.5 with 4 x 154K). No direct reclaim or swap under
+#   gb10-load-watcher.
+#   A short request sent while a 637K-token prompt was being read got its first token in 3.1 s
+#   (v0.7.0: 65.9 s behind 389K). MemAvailable min 42.2 GiB during that read.
+#   glen numeric not yet rerun on this build.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -150,7 +165,7 @@ spec:
           # The venv's python links the image's python3; the runtime needs nothing else.
           command -v python3 >/dev/null || { apt-get update -q && apt-get install -y -q --no-install-recommends python3; }
           # basalt-output-cap.yaml: what `basalt serve` runs, with a 32K default output cap.
-          SRC=/basalt/src/bf55f01d0fca
+          SRC=/basalt/src/a4cfc94f7984-qwen4exp
           cd "$SRC"
           exec .venv/bin/python /etc/basalt-cap/output_cap.py --engine-bin "$SRC/bin/basalt" \
             --config /etc/basalt/basalt_config.json --api-key "$VLLM_API_KEY"
