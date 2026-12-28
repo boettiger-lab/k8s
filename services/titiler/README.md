@@ -52,8 +52,10 @@ ConfigMap and restarts the pods when the file changes. The copy in
 SchmidtDSE/titiler-nrp imports `httpx`, which this image does not include, so it
 cannot be used here as is.
 
-The bucket is on NRP's object store. If that store is also down, only the built-in
-names and the colormaps a worker has already fetched will work.
+The bucket is on NRP's object store. If that store cannot be reached, the colormaps
+are read from the copy at `TITILER_COLORMAP_BACKUP_URL` on `s3.carlboettiger.info`.
+The weekly `mirror-sync` job in glen-ops makes that copy, so a colormap added since
+the last run is missing from it.
 
 ## Consumers
 
