@@ -3,9 +3,8 @@
 # build-basalt-qwen4-nimbus.yaml (its header explains the
 # engine, the pack and the hostPath layout), except:
 #
-# - The tree is src/bf55f01d0fca-qwen4, so it sits beside nimbus3's inkling2-only build
-#   (src/bf55f01d0fca, build-basalt-inkling2-nimbus3.yaml) and either model can be started.
-# - No GPU and a 256Mi request, as for the Inkling build, so it runs beside the live model and
+# - The tree is src/bf55f01d0fca-qwen4.
+# - No GPU and a 256Mi request, so it runs beside the live model and
 #   only the swap interrupts the endpoint.
 #
 #   kubectl apply -f build-basalt-qwen4-nimbus3.yaml
