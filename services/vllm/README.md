@@ -40,7 +40,6 @@ results live on the glen dashboard, not here.
 |---|---|---|---|---:|---|
 | Qwen4-35B-A3B (`qwen4-35b-a3b`) | `qwen4-35b-a3b-nimbus.yaml` | nimbus | Basalt | 1M | 147; 101 after 120K |
 | Mistral 5 Nano (`mistral-5-nano`) | `mistral5-nano-nimbus3.yaml` | nimbus3 | Basalt | 1M | 55; 50 after 126K |
-| Qwen3.8-Flash-Next (`qwen3.8`) | `qwen38-flashnext-nimbus3.yaml` | nimbus3 | Basalt | 196K | 74; 61 after 120K |
 | Nemotron 3.5 Super (`nemotron-3.5-super`) | `nemotron35-super-nimbus2.yaml` | nimbus2 | vLLM 0.32 | 1M | 33–46 |
 | DeepSeek-V4.1-Flash-1214 (`deepseek-v41-flash-1214`) | `tensorfold-dsv41-1214-nimbus24.yaml` | nimbus2 + nimbus4 | TensorFold | 1M | 79.0; 61.5 after 114K |
 | MiMo-V2.6-Flash (`mimo-v2.6-flash`) | `mimo-v26-flash-nimbuspair.yaml` | nimbus2 + nimbus4 | vLLM 0.34 | 262K | 47.9; 27.8 after 126K |
@@ -82,9 +81,7 @@ Besides the recipes in the active set:
 | `endpoints.yaml` | The Services, Ingresses and Traefik `ServersTransport` — the *stable* half |
 | `status.sh` | The active set with each model's replicas: which one is up on each node |
 | `build-basalt-qwen4-nimbus.yaml` | Builds Basalt v0.10.0 for sm_121 on nimbus and downloads the published Qwen4 pack |
-| `build-basalt-qwen4-nimbus3.yaml` | The `qwen4exp` build on nimbus3 (Flash-Next) |
 | `build-basalt-mistral5-nimbus3.yaml` | Builds Basalt v0.10.0 (mistral5) on nimbus3 and downloads the published Mistral 5 Nano pack |
-| `fetch-basalt-flashnext-nimbus.yaml`, `copy-basalt-flashnext-lan.yaml` | Download Basalt's Flash-Next pack (131.7 GB) onto nimbus, then copy it to nimbus3 over the 10G LAN |
 | `fetch-dsv41-1214-mia25.yaml`, `build-`/`import-`/`prepare-tensorfold-dsv41-1214.yaml`, `copy-dsv41-1214-fabric.yaml` | The DeepSeek 1214 prerequisites, in that order (see the recipe's header) |
 | `fetch-mimo-v26-nimbuspair.yaml`, `copy-mimo-v26-flash-lan.yaml` | MiMo checkpoint download, and copy between GB10s over the 10G LAN |
 | `fetch-glm53-flash.yaml`, `copy-glm53-flash-lan.yaml` | GLM checkpoint download, and copy between GB10s over the 10G LAN |
@@ -106,9 +103,9 @@ Service selects, so a switch is two scales and no ingress/DNS/cert churn. Scale 
 to 0 and let its pod go before scaling the new one up:
 
 ```bash
-kubectl -n vllm scale deploy/basalt-mistral5 --replicas=0
-kubectl -n vllm wait --for=delete pod -l k8s-app=basalt-nimbus3-mistral5
-kubectl -n vllm scale deploy/basalt-flashnext --replicas=1
+kubectl -n vllm scale deploy/<old> --replicas=0
+kubectl -n vllm wait --for=delete pod -l k8s-app=<old model's k8s-app label>
+kubectl -n vllm scale deploy/<new> --replicas=1
 ```
 
 Deployment names are older than the file names (the Basalt Deployments are `basalt-*`); the
