@@ -3,15 +3,14 @@ name: laya Image CI
 # Builds ghcr.io/boettiger-lab/laya from services/laya/Dockerfile (amd64 only;
 # the pytorch base has no arm64 image).
 #
-# Weekly schedule: rebuild against current Ubuntu security updates.
+# laya is deprecated and scaled to 0, so there is no scheduled rebuild. Run this
+# by hand before bringing it back, to pick up Ubuntu security updates.
 # Every run pushes :sha-<commit> (same-repo PRs too, so the image can be
 # scanned and smoke-tested before merge; fork PRs only build). Only main moves
 # :latest. services/laya/laya.yaml pins a digest, so a rebuild
 # never changes the running pods until that pin is bumped.
 on:
   workflow_dispatch: null
-  schedule:
-    - cron: '0 0 * * 0'
   push:
     branches: [main]
     paths:
