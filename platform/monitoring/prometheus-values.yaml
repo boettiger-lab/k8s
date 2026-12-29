@@ -293,6 +293,9 @@ scrapeConfigs:
   tensorfold:
     enabled: true
     job_name: tensorfold
+    # Every 10 s, not 60: the dashboard estimates engine decode speed from how many
+    # requests are running, and most requests here finish within a minute.
+    scrape_interval: 10s
     authorization:
       type: Bearer
       credentials_file: /etc/prometheus/secrets/vllm/api-key
