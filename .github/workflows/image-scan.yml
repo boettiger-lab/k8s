@@ -14,8 +14,7 @@ name: Image CVE scan
 #   the published image from ghcr here, on its own runner.
 #
 # Scope: images built in this repo that are running on the cluster (checked
-# 2026-11-22). vllm-qwen38-flash-dgx is built here but not deployed, so it is
-# not scanned. speaches is a third-party image rebuilt here
+# 2026-11-22). speaches is a third-party image rebuilt here
 # with patched Python deps (#242). nimbus-carbon-api is built in its own repo but scanned here
 # (weekly only). Other images built elsewhere (hexplanner-bench-gpu)
 # and third-party images (vLLM, rustfs, ...) are the run-time half of #221.
