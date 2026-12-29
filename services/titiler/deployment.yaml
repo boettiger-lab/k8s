@@ -94,6 +94,12 @@ spec:
           value: "3"
         - name: GDAL_HTTP_RETRY_DELAY
           value: "1"
+        # Keep serving while Traefik drops this pod from its endpoints. Without the
+        # wait, a rollout returns a few 502s.
+        lifecycle:
+          preStop:
+            sleep:
+              seconds: 10
         livenessProbe:
           httpGet:
             path: /healthz
