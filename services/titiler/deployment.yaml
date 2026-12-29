@@ -59,6 +59,9 @@ spec:
         # Must be the public address: NRP's manifest uses one internal to NRP.
         - name: TITILER_COLORMAP_URL
           value: "https://s3-west.nrp-nautilus.io/public-titiler/colormaps"
+        # Weekly copy (glen-ops mirror-sync), read when the server above fails
+        - name: TITILER_COLORMAP_BACKUP_URL
+          value: "https://s3.carlboettiger.info/public-titiler/colormaps"
         - name: CPL_TMPDIR
           value: "/tmp"
         # 512 MB per worker (vs 2000 on NRP): 2 workers x 512Mi of GDAL block

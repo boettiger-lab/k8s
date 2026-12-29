@@ -3,7 +3,8 @@
 The image's app (titiler.application.main), with one change: `colormap_name`
 also accepts names that are not built into rio-tiler. Such a name is fetched
 as <TITILER_COLORMAP_URL>/<name>.json and kept in memory, so a colormap is
-added by uploading its file, with no redeploy or restart.
+added by uploading its file, with no redeploy or restart. If that server cannot
+be reached, the name is fetched from TITILER_COLORMAP_BACKUP_URL when one is set.
 
 The file is a JSON object of pixel value to colour, in the same form as the
 inline `colormap` parameter, for example {"7008": "#cbffab", "7009": [203,
@@ -19,6 +20,7 @@ keys on the URL, so tiles drawn with the old file stay cached.
 Run with uvicorn as `colormaps_bucket:app`.
 """
 
+import http.client
 import json
 import logging
 import os
@@ -38,6 +40,10 @@ from titiler.core.dependencies import ColorMapParams
 log = logging.getLogger(__name__)
 
 BASE_URL = os.environ["TITILER_COLORMAP_URL"].rstrip("/")
+# A copy of the same files, read only when BASE_URL fails. Optional.
+BACKUP_URL = os.environ.get("TITILER_COLORMAP_BACKUP_URL", "").rstrip("/")
+# Seconds to wait for each server
+TIMEOUT = 5
 # How long a fetched colormap is kept before it is read again
 TTL = float(os.environ.get("TITILER_COLORMAP_TTL", "3600"))
 # How long a name the bucket does not have is remembered as missing
@@ -62,20 +68,40 @@ def parse_colormap(text):
     return cm
 
 
+def read_file(url):
+    """The file's bytes, or None if the server says there is no such file."""
+    try:
+        with urllib.request.urlopen(url, timeout=TIMEOUT) as r:
+            body = r.read(MAX_BYTES + 1)
+            # read(n) returns a cut-off download without an error
+            if r.length and len(body) <= MAX_BYTES:
+                raise http.client.IncompleteRead(body, r.length)
+            return body
+    except urllib.error.HTTPError as e:
+        if e.code in (403, 404):
+            return None
+        raise
+
+
 def fetch_colormap(name):
     """The colormap stored as <name>.json, or None if the bucket has no such file."""
     url = f"{BASE_URL}/{name}.json"
     try:
-        with urllib.request.urlopen(url, timeout=10) as r:
-            body = r.read(MAX_BYTES + 1)
-    except urllib.error.HTTPError as e:
-        if e.code in (403, 404):
+        body = read_file(url)
+        if body is None:
             return None
-        log.warning("colormap %s: HTTP %s", url, e.code)
-        raise HTTPException(502, f"Could not fetch colormap {name}") from e
-    except OSError as e:
+    except (OSError, http.client.HTTPException) as e:
         log.warning("colormap %s: %s", url, e)
-        raise HTTPException(502, f"Could not fetch colormap {name}") from e
+        body = None
+        if BACKUP_URL:
+            url = f"{BACKUP_URL}/{name}.json"
+            try:
+                body = read_file(url)
+            except (OSError, http.client.HTTPException) as e2:
+                log.warning("colormap %s: %s", url, e2)
+        # The backup can lag, so a file it lacks may still exist: not a bad name
+        if body is None:
+            raise HTTPException(502, f"Could not fetch colormap {name}") from e
     if len(body) > MAX_BYTES:
         raise HTTPException(500, f"Colormap {name} is larger than {MAX_BYTES} bytes")
     try:
