@@ -510,6 +510,9 @@ serverFiles:
             expr: basalt_requests_running
           - record: vllm:num_requests_waiting
             expr: basalt_requests_waiting
+          # A 0-1 fraction despite the name, as in vLLM. Running requests only: 0 when idle.
+          - record: vllm:kv_cache_usage_perc
+            expr: basalt_kv_cache_used_tokens / basalt_kv_cache_capacity_tokens
           - record: vllm:prompt_tokens_total
             expr: basalt_prompt_tokens_total
           # basalt_generation_tokens_total and basalt_decode_seconds_total move only when a
