@@ -258,6 +258,9 @@ scrapeConfigs:
   vllm-auth:
     enabled: true
     job_name: vllm-auth
+    # As for tensorfold below: the dashboard's engine speed needs the number of requests
+    # running, and most last a few seconds.
+    scrape_interval: 10s
     authorization:
       type: Bearer
       credentials_file: /etc/prometheus/secrets/vllm/api-key
@@ -504,7 +507,7 @@ serverFiles:
       # fields stay empty. Counters stay counters (recorded as is, so rate/increase and
       # resets behave). A pod exports one engine's names, so nothing is counted twice.
       - name: basalt-as-vllm
-        interval: 30s
+        interval: 10s  # the vllm-auth scrape interval
         rules:
           - record: vllm:num_requests_running
             expr: basalt_requests_running
