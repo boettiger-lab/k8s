@@ -1,0 +1,16 @@
+# The laya stack exactly as the live pods ran it (pip freeze, 2026-11-30), so
+# baking the image in does not change model behaviour mid-semester. Everything
+# else (base-image Python packages) floats to the patched versions.
+transformers==5.19.0
+tokenizers==0.23.3
+safetensors==0.8.0
+huggingface_hub==2.2.0
+hf-xet==1.7.0
+numpy==2.5.1
+regex==2026.9.29
+fastapi==0.143.1
+starlette==1.8.0
+uvicorn==0.54.0
+python-multipart==0.0.32
+pydantic==2.14.1
+pydantic_core==2.50.1

@@ -1,7 +1,9 @@
 # Laya decision-model server (ESPM 157 Module 3) --- https://laya.carlboettiger.info
 #
 # cirrus copy of the NRP deployment in espm-157/text-instructor/k8s/laya.yaml
-# (https://laya.nrp-nautilus.io). Same image, same laya pin, same env.
+# (https://laya.nrp-nautilus.io). Same laya pin and env; the image here is our
+# own build (services/laya/Dockerfile) on a patched base instead of stock
+# pytorch/pytorch + pip install at start.
 #
 # Namespace and Secret (create once, not tracked):
 #   kubectl create namespace laya
@@ -45,10 +47,9 @@ spec:
         kubernetes.io/hostname: cirrus
       containers:
       - name: laya
-        image: pytorch/pytorch:2.13.0-cuda12.6-cudnn9-runtime
-        command: ["bash", "-c"]
-        args:
-        - pip install --no-cache-dir --break-system-packages "laya[serve]==0.4.6" && exec laya-serve
+        # services/laya/Dockerfile (laya 0.4.6 baked in, patched Ubuntu base).
+        # Pinned by digest: the weekly CI rebuild only lands when this changes.
+        image: ghcr.io/boettiger-lab/laya:sha-0102e58@sha256:be8859d2be68f79e64eba34277df8120da8d000a30e7520e5045cfb2b5767f70
         ports:
         - containerPort: 8000
           name: http
