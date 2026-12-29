@@ -11,7 +11,7 @@
 set -euo pipefail
 
 if [[ "${1:-}" == "--all" ]]; then
-  kubectl delete deployment -n vllm qwen3-8 gemma4 basalt-qwen4 basalt-flashnext basalt-mistral5 \
+  kubectl delete deployment -n vllm qwen3-8 gemma4 basalt-qwen4 basalt-mistral5 \
     tensorfold-1214-r0 tensorfold-1214-r1 stt transcribe --ignore-not-found
   kubectl delete -f endpoints.yaml --ignore-not-found
   echo "Endpoints removed too (DNS records and certs will need re-issuing on next up)."

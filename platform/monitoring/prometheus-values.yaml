@@ -647,8 +647,8 @@ serverFiles:
 
           # The following three need kube-state-metrics (allowlisted above).
           #
-          # `for: 20m`, not 15: qwen38-flashnext is `strategy: Recreate` with a
-          # ~13 min 126 GiB reload, so an intentional rollout sits below spec
+          # `for: 20m`, not 15: the models are `strategy: Recreate`, and a large one
+          # can take ~13 min to reload, so an intentional rollout sits below spec
           # that long. Intentional `replicas: 0` has spec 0 and never fires.
           - alert: DeploymentUnavailable
             expr: kube_deployment_status_replicas_available < kube_deployment_spec_replicas
