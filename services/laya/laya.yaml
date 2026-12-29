@@ -1,7 +1,7 @@
 # Laya decision-model server (ESPM 157 Module 3) --- https://laya.carlboettiger.info
 #
-# DEPRECATED: too inaccurate for our uses. Its successor Kev (services/kev) is deprecated
-# too; see the note there. Kept at 0 replicas, so the URL returns 503.
+# DEPRECATED: too inaccurate for our uses. Its successor Kev was removed for the same reason
+# (git history: services/kev/kev.yaml). Kept at 0 replicas, so the URL returns 503.
 #
 # cirrus copy of the NRP deployment in espm-157/text-instructor/k8s/laya.yaml
 # (https://laya.nrp-nautilus.io). Same laya pin and env; the image here is our
