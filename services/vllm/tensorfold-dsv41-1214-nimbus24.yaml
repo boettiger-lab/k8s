@@ -17,6 +17,12 @@
 #   - Fabric settings are fixed, not detected over ssh: the same CX-7 port, both PCIe rails
 #     and GID index as the retired 0731 vLLM pair used.
 #   - API key: the shared vllm-api-key secret through --api-key-file.
+#   - MEMORY: NCCL_MAX_NCHANNELS/BUFFSIZE/PROTO and MALLOC_* on both ranks, the values recipe
+#     v1.5.2 sets by default (ENGINE_NCCL_TRIM, ENGINE_MALLOC_TUNING). They are read by NCCL and
+#     glibc, so the v1.4.6 image takes them as is. Upstream measured ~1.1 GiB (NCCL) and
+#     ~1.4 GiB (malloc) a node. Without them MemAvailable settles near 3 GiB, under the
+#     engine's 3.5 GiB graph floor, and it stops capturing CUDA graphs. Drop them when moving
+#     the recipe to v1.5.2 or later and its dsv41_engine_env sets them.
 #
 # PREREQUISITES, in order: fetch-dsv41-1214-mia25.yaml (weights, nimbus2),
 # build/import-tensorfold-dsv41-1214.yaml (image on both nodes),
@@ -115,6 +121,9 @@ spec:
             TF_RANK_SECRET_FILE=/run/secrets/rank-secret
             TF_TP_RANK="$RANK" TF_TP_ROCE_HCA=rocep1s0f1,roceP2p1s0f1
             NCCL_SOCKET_IFNAME=enp1s0f1np1 NCCL_IB_HCA=rocep1s0f1,roceP2p1s0f1 NCCL_IB_GID_INDEX=3
+            # Memory settings from recipe v1.5.2 (see MEMORY at the top of this file).
+            NCCL_MAX_NCHANNELS=4 NCCL_BUFFSIZE=2097152 NCCL_PROTO=Simple
+            MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=131072
           )
           export "${ENGINE_ENV[@]}"
           printf '%s\n' "${ENGINE_ENV[@]}" | sort
@@ -224,6 +233,9 @@ spec:
             TF_RANK_SECRET_FILE=/run/secrets/rank-secret
             TF_TP_RANK="$RANK" TF_TP_ROCE_HCA=rocep1s0f1,roceP2p1s0f1
             NCCL_SOCKET_IFNAME=enp1s0f1np1 NCCL_IB_HCA=rocep1s0f1,roceP2p1s0f1 NCCL_IB_GID_INDEX=3
+            # Memory settings from recipe v1.5.2 (see MEMORY at the top of this file).
+            NCCL_MAX_NCHANNELS=4 NCCL_BUFFSIZE=2097152 NCCL_PROTO=Simple
+            MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=131072 MALLOC_TRIM_THRESHOLD_=131072
           )
           export "${ENGINE_ENV[@]}"
           printf '%s\n' "${ENGINE_ENV[@]}" | sort
