@@ -9,7 +9,7 @@ Deploy RustFS (S3-compatible object storage) on Kubernetes with OpenEBS ZFS stor
 > | `cirrus.yaml` | `rustfs` (pilot) | `tank` | JuiceFS homes' chunk store at `rustfs.rustfs.svc:9000`, in-cluster only |
 > | `s3.yaml` | `rustfs-s3` | `nvme` | the lab's S3 store at `s3.carlboettiger.info`; replaces MinIO |
 > | `s3-cutover-ingress.yaml` | `rustfs-s3` | | `minio.` (alias) and `data.` (console), applied only at the cutover |
-| `minio-alias-log.yaml` | `rustfs-s3` | | temporary nginx that logs who still uses `minio.` (k8s#204) |
+> | `minio-alias-log.yaml` | `rustfs-s3` | | temporary nginx that logs who still uses `minio.` (k8s#204) |
 > | `s3-cutover-certs.yaml` | `rustfs-s3` | | certificates for `minio.` and `data.`, issued before the cutover |
 > | `cutover.sh` | `rustfs-s3` | | the cutover (done 2026-11-18). History only: the rollback window closed when MinIO was removed, and `minio-svc` is gone |
 > | `copy-bucket-settings.sh` | `rustfs-s3` | | anonymous policies, lifecycle, versioning, quota from MinIO; re-run at the cutover |
