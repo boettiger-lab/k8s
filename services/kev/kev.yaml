@@ -1,7 +1,7 @@
 # Kev decision-model server --- https://kev.carlboettiger.info
 #
 # Open-weight (Apache-2.0) Jev-style decision model, https://github.com/jaredpalmer/kev,
-# served as an alternative to laya (services/laya) on the same POST /v1/systemone
+# served in place of laya (services/laya, deprecated) on the same POST /v1/systemone
 # protocol. Kev is not on PyPI (`pip install kev` is an unrelated package), so the
 # pod installs it from a pinned git commit: the commit the upstream deploy script
 # (skills/kev-deploy/scripts/kev_serve.py) runs.

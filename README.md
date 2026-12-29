@@ -38,8 +38,8 @@ themselves.
 |-----------|----------|-----|
 | [`jupyterhub/`](services/jupyterhub/) | Multi-user notebooks (CPU + GPU profiles), BinderHub | [jupyterhub.cirrus](https://jupyterhub.cirrus.carlboettiger.info) |
 | [`vllm/`](services/vllm/) | OpenAI-compatible LLM inference (one model per GPU node) plus speech-to-text on cirrus | [vllm-nimbus](https://vllm-nimbus.carlboettiger.info), [vllm-nimbus2](https://vllm-nimbus2.carlboettiger.info), [vllm-nimbus3](https://vllm-nimbus3.carlboettiger.info), [whisper-cirrus](https://whisper-cirrus.carlboettiger.info) |
-| [`laya/`](services/laya/) | Laya decision-model server for ESPM 157, on cirrus's shared GPUs | [laya](https://laya.carlboettiger.info) |
-| [`kev/`](services/kev/) | Kev decision-model server, an open-weight alternative to laya on the same protocol | [kev](https://kev.carlboettiger.info) |
+| [`laya/`](services/laya/) | Laya decision-model server for ESPM 157 (**deprecated**, use `kev/`) | parked (`replicas: 0`) |
+| [`kev/`](services/kev/) | Kev decision-model server on cirrus's shared GPUs, with the Jev `/v1/systemone` API | [kev](https://kev.carlboettiger.info) |
 | [`titiler/`](services/titiler/) | Dynamic tile server for cloud-optimized rasters | [titiler](https://titiler.carlboettiger.info) |
 | [`hash-archive/`](services/hash-archive/) | Content-hash registry for data provenance | [hash-archive](https://hash-archive.carlboettiger.info) |
 | [`mcp/`](services/mcp/) | GPU MCP data server (cudf/polars over the STAC catalogue), on nimbus | parked (`replicas: 0`, no ingress) |
