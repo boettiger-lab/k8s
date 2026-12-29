@@ -1,5 +1,9 @@
 # Kev decision-model server --- https://kev.carlboettiger.info
 #
+# DEPRECATED: Qwen4 (services/vllm/basalt-qwen4-nimbus.yaml) with reasoning off is far
+# more accurate at a similar speed: 89% against 42% on DecideBench v2, 2026-12-29. It
+# takes chat requests, not POST /v1/systemone. Kept at 0 replicas, so the URL returns 503.
+#
 # Open-weight (Apache-2.0) Jev-style decision model, https://github.com/jaredpalmer/kev,
 # served in place of laya (services/laya, deprecated) on the same POST /v1/systemone
 # protocol. Kev is not on PyPI (`pip install kev` is an unrelated package), so the
@@ -38,7 +42,7 @@ metadata:
   labels:
     k8s-app: kev
 spec:
-  replicas: 1
+  replicas: 0
   # GPU deployments must use Recreate: a rolling update would deadlock waiting for
   # GPU capacity the outgoing pod still holds.
   strategy:
