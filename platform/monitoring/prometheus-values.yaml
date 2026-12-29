@@ -317,6 +317,23 @@ scrapeConfigs:
         source_labels: [__meta_kubernetes_pod_node_name]
         target_label: node
     metric_relabel_configs:
+      # The dashboard's decode speed is generated tokens / inter_token_latency_seconds_sum,
+      # and its request count is request_success_total; TensorFold exports neither name.
+      # Its decode seconds and tokens both move when a request finishes, so they must be
+      # stored from the SAME scrape: copied by a recording rule instead, the two land on
+      # different clocks and a 2-minute rate divides one set of requests by another
+      # (0 to 5000 tok/s for a model that decodes at about 75). TensorFold exports this
+      # histogram twice; request_decode_time_seconds keeps its own name.
+      - action: replace
+        source_labels: [__name__]
+        regex: tensorfold:request_decode_seconds_sum
+        target_label: __name__
+        replacement: vllm:inter_token_latency_seconds_sum
+      - action: replace
+        source_labels: [__name__]
+        regex: tensorfold:request_decode_seconds_count
+        target_label: __name__
+        replacement: vllm:request_success_total
       - action: replace
         source_labels: [__name__]
         regex: tensorfold:(.+)
@@ -524,21 +541,6 @@ serverFiles:
             expr: basalt_request_duration_seconds_sum
           - record: vllm:e2e_request_latency_seconds_count
             expr: basalt_request_duration_seconds_count
-      # TensorFold (the `tensorfold` scrape job) already exports most series under vLLM's
-      # names, but not the two the carbon dashboard divides by: decode speed is generated
-      # tokens / vllm:inter_token_latency_seconds_sum, and requests come from
-      # vllm:request_success_total. TensorFold counts tokens and decode seconds when a
-      # request finishes, so request_decode_time_seconds_sum (its seconds spent decoding,
-      # "under vLLM's name") pairs with generation_tokens_total, and its _count is the
-      # number of finished requests. Scoped to job="tensorfold" because real vLLM also
-      # exports request_decode_time_seconds.
-      - name: tensorfold-as-vllm
-        interval: 30s
-        rules:
-          - record: vllm:inter_token_latency_seconds_sum
-            expr: vllm:request_decode_time_seconds_sum{job="tensorfold"}
-          - record: vllm:request_success_total
-            expr: vllm:request_decode_time_seconds_count{job="tensorfold"}
   alerting_rules.yml:
     groups:
       - name: nodes
