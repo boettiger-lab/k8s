@@ -1,6 +1,6 @@
 ---
 title: "Batch jobs (Armada)"
-weight: 5
+weight: 6
 ---
 
 # Batch jobs (Armada)

@@ -1,6 +1,6 @@
 ---
 title: "Checking current state"
-weight: 8
+weight: 9
 ---
 
 # Checking current state

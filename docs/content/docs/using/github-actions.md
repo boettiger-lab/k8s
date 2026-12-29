@@ -1,6 +1,6 @@
 ---
 title: "GitHub Actions runners"
-weight: 6
+weight: 7
 ---
 
 # GitHub Actions runners

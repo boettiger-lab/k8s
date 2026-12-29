@@ -23,6 +23,16 @@ ends access.
 
 ## LLMs
 
+Two models are normally available:
+
+| Model | Endpoint | Use it for |
+|---|---|---|
+| DeepSeek-V4.1-Flash | `https://vllm-nimbus2.carlboettiger.info/v1` | The stronger option, for hard problems. It runs across a pair of GB10s. |
+| Qwen4-35B-A3B | `https://vllm-nimbus.carlboettiger.info/v1` | The faster option, for everyday and high-volume work. It runs on one GB10. |
+
+Other models run [on request](#model-availability). To label or screen many items, see
+[decision models]({{< relref "decision-models" >}}).
+
 Each model runs on its own GPU machine, and its endpoint is named after the
 machine, not the model:
 
@@ -48,6 +58,44 @@ reply = client.chat.completions.create(
 ```
 
 Use the model id that `/v1/models` returns; don't hard-code one.
+
+### Reasoning controls
+
+Both models think before they answer unless you turn that off with `reasoning_effort`:
+
+| `reasoning_effort` | DeepSeek-V4.1-Flash | Qwen4-35B-A3B |
+|---|---|---|
+| not set | thinking on, at `high` | thinking on, at `high` |
+| `"none"` | thinking off | thinking off |
+| `"low"`, `"high"`, `"xhigh"` | thinking on | thinking on |
+
+A higher level asks for more thinking, but the amount also depends on the question.
+Avoid `"minimal"`, which turns thinking off on Qwen4 and leaves it on for DeepSeek.
+
+```python
+reply = client.chat.completions.create(
+    model=model, reasoning_effort="none",
+    messages=[{"role": "user", "content": "Hello"}])
+```
+
+Turn thinking off for short, simple requests where speed matters. Leave it on for
+analysis, code and multi-step questions. Thinking counts toward `max_tokens`, so a low limit
+can cut a reply off before the answer starts. The thinking text comes back separately, in
+`reasoning_content`.
+
+### Model availability
+
+- **Always on:** DeepSeek-V4.1-Flash and Qwen4-35B-A3B.
+- **On request:** Nemotron 3.5 Decision 8B, Nemotron 3.5 Super, Mistral 5 Nano,
+  MiMo-V2.6-Flash and GLM-5.3-Flash. We have a tested setup for each and can start one when
+  a GB10 is free. To request one, open a
+  [GitHub issue](https://github.com/boettiger-lab/k8s/issues).
+- **Deprecated:** Kev, laya, Qwen3.8-Flash-Next, Qwen3.6-35B-A3B, Inkling-2-Mini and
+  DeepSeek-V4-Flash-0731. Better models have replaced these, and we no longer offer them.
+
+We keep testing new models as they come out, so these lists change. Any model, including the
+always-on ones, may be scaled down at times to free GB10s for other compute tasks. Its
+endpoint then returns `503`.
 
 ### opencode and Kilo on the hub
 

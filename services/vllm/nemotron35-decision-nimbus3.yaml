@@ -1,0 +1,84 @@
+# Nemotron 3.5 Decision 8B (NVFP4) on nimbus3 --- https://vllm-nimbus3.carlboettiger.info
+#
+# The default decision model, run on request: 0 replicas until someone needs it.
+# It answers POST /v1/systemone (choice, noul, score) with a probability for each option.
+# For small jobs use Qwen4 with reasoning off, which is normally up (docs: Decision models).
+#
+# WHY THIS ONE (DecideBench v2, 450 items, few-shot, 2026-12-29). Median latency with 4
+# requests in flight on nimbus3, unless noted:
+#   Nemotron 3.5 Decision 8B   87-88%  0.7 s    5.7 decisions/s   <- this
+#   Strands Decider 26B-A4B    89.1%   2.9 s    1.4
+#   Perplexity decider 27B     92.2%   6.4 s    0.6
+#   Perplexity decider 4B      81.8%   1.5 s    2.9
+#   Qwen4, reasoning off       89.1%   2.3 s    1.4   (nimbus, chat API)
+#   Qwen4, reasoning on        98.0%   4.3 s    0.6   (nimbus, chat API)
+#
+# The endpoint belongs to the node, so scale any other nimbus3 model to 0 first:
+#   kubectl -n vllm scale deploy/nemotron35-decision --replicas=1
+#
+# One at a time it takes 0.20 s a decision (unique prompts, so no prompt cache).
+#
+# Weights download into the node's Hugging Face cache on the first start.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nemotron35-decision
+  namespace: vllm
+  labels:
+    k8s-app: nemotron35-decision
+spec:
+  replicas: 0
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      k8s-app: nemotron35-decision
+  template:
+    metadata:
+      labels:
+        k8s-app: nemotron35-decision
+        vllm-endpoint: nimbus3
+    spec:
+      priorityClassName: llm-serving   # evicts GB10 notebooks (priorityclass.yaml)
+      automountServiceAccountToken: false
+      enableServiceLinks: false        # a VLLM_* service variable would be read as config
+      nodeSelector:
+        kubernetes.io/hostname: nimbus3
+      tolerations:
+      - {key: dedicated, operator: Equal, value: gb10, effect: NoSchedule}
+      runtimeClassName: nvidia
+      containers:
+      - name: vllm
+        # Tag nemotron-3.5-decision-8b: the vLLM build with the /v1/systemone route.
+        image: vllm/vllm-openai@sha256:5a518e6015c5a32d379bb63d1c6ec8786ff9f540199c9da49ef7660ec0ffc2cc
+        command: ["vllm", "serve"]
+        args:
+        - nvidia/NVIDIA-Nemotron-3.5-Decision-8B-NVFP4
+        - --revision=0fd7092f83574b762c23aef162fe79b1c651b368
+        - --served-model-name=nemotron-3.5-decision
+        - --host=0.0.0.0
+        - --port=8000
+        - --max-model-len=32768
+        - --max-num-batched-tokens=32768
+        - --gpu-memory-utilization=0.35
+        env:
+        - name: VLLM_API_KEY
+          valueFrom:
+            secretKeyRef: {name: vllm-api-key, key: api-key}
+        - {name: HF_HOME, value: /hf}
+        ports:
+        - {containerPort: 8000, name: http}
+        resources:
+          requests: {cpu: 4, memory: 48Gi, nvidia.com/gpu: 8}
+          limits: {cpu: 12, memory: 100Gi, nvidia.com/gpu: 8}
+        volumeMounts:
+        - {name: hf, mountPath: /hf}
+        - {name: dshm, mountPath: /dev/shm}
+        readinessProbe:
+          httpGet: {path: /health, port: 8000}
+          initialDelaySeconds: 30
+          periodSeconds: 10
+          failureThreshold: 180
+      volumes:
+      - {name: hf, hostPath: {path: /home/cboettig/.cache/huggingface, type: Directory}}
+      - {name: dshm, emptyDir: {medium: Memory, sizeLimit: 4Gi}}
