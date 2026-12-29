@@ -10,6 +10,7 @@ bookCollapseSection: false
 - [JupyterHub]({{< relref "jupyterhub" >}})
 - [Object storage]({{< relref "object-storage" >}})
 - [LLM and speech APIs]({{< relref "llm-api" >}})
+- [Decision models]({{< relref "decision-models" >}})
 - [Batch jobs (Armada)]({{< relref "batch-jobs" >}})
 - [GitHub Actions runners]({{< relref "github-actions" >}})
 - [Data services]({{< relref "data-services" >}})
