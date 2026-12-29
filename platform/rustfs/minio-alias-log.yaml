@@ -1,0 +1,120 @@
+# Temporary (k8s#204): an nginx in front of the `minio.` alias only, to find out who
+# still uses the old name. Traefik logs only 4xx/5xx, and its filter covers every site.
+#
+#   Traefik -> Service minio-alias -> this nginx -> rustfs-s3
+#
+# Read the log (one JSON line per request):
+#   kubectl -n rustfs logs deploy/minio-alias-log --tail=-1 | grep '^{' | \
+#     jq -r 'select(.status<400) | [.ua,.referer,.key,.path] | @tsv' | sort | uniq -c | sort -rn
+# The log lives with the pod: save it before deleting or changing the Deployment.
+#
+# Never logged: query strings (presigned URLs and STS tokens), including the referrer's,
+# and the Authorization header, except its access key ID, which names the app.
+#
+# To remove: point the minio-alias Service (s3-cutover-ingress.yaml) back at
+# `app: rustfs-s3` port 9000, apply it, then delete what is in this file.
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: minio-alias-log
+  namespace: rustfs
+data:
+  nginx.conf: |
+    worker_processes 2;
+    pid /tmp/nginx.pid;
+    # nginx's error lines quote the whole request line, query string included.
+    error_log /dev/stderr crit;
+    events { worker_connections 4096; }
+    http {
+      client_body_temp_path /tmp/body;
+      proxy_temp_path /tmp/proxy;
+      fastcgi_temp_path /tmp/fastcgi;
+      uwsgi_temp_path /tmp/uwsgi;
+      scgi_temp_path /tmp/scgi;
+
+      map $http_referer $referer_noquery { "~^(?<r>[^?#]*)" $r; }
+      map $http_authorization $key_id { default ""; "~Credential=(?<k>[^/,\s]+)/" $k; }
+
+      log_format alias escape=json
+        '{"time":"$time_iso8601","ip":"$http_x_forwarded_for","method":"$request_method",'
+        '"path":"$uri","status":$status,"bytes":$body_bytes_sent,"range":"$http_range",'
+        '"referer":"$referer_noquery","origin":"$http_origin","ua":"$http_user_agent",'
+        '"key":"$key_id"}';
+
+      # Longer than Traefik's 90 s idle timeout, so nginx never closes a pooled
+      # connection that Traefik is about to reuse.
+      keepalive_timeout 120s;
+      keepalive_requests 100000;
+      server_tokens off;
+      large_client_header_buffers 8 32k;
+
+      server {
+        listen 8080;
+        location = /-/healthz { access_log off; return 200; }
+        location / {
+          access_log /dev/stdout alias;
+          # No URI here, so nginx forwards the client's path and query byte for byte.
+          proxy_pass http://rustfs-s3.rustfs.svc.cluster.local:9000;
+          # SigV4 signs the Host the client used.
+          proxy_set_header Host $http_host;
+          proxy_set_header Connection "";
+          proxy_http_version 1.1;
+          # Stream both ways: objects can be larger than any buffer.
+          proxy_buffering off;
+          proxy_request_buffering off;
+          client_max_body_size 0;
+          proxy_read_timeout 1h;
+          proxy_send_timeout 1h;
+          client_body_timeout 1h;
+          send_timeout 1h;
+        }
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: minio-alias-log
+  namespace: rustfs
+  labels: {app: minio-alias-log}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: minio-alias-log}
+  template:
+    metadata:
+      labels: {app: minio-alias-log}
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: cirrus
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: nginx
+          image: nginxinc/nginx-unprivileged:1.31.7-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
+          command: [nginx, -c, /etc/minio-alias/nginx.conf, -g, "daemon off;"]
+          ports:
+            - {containerPort: 8080, name: api}
+          readinessProbe:
+            httpGet: {path: /-/healthz, port: api}
+            periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          volumeMounts:
+            - {name: conf, mountPath: /etc/minio-alias}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: conf
+          configMap: {name: minio-alias-log}
+        - name: tmp
+          emptyDir: {}
