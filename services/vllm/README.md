@@ -40,7 +40,7 @@ results live on the glen dashboard, not here.
 |---|---|---|---|---:|---|
 | Qwen4-35B-A3B (`qwen4-35b-a3b`) | `qwen4-35b-a3b-nimbus.yaml` | nimbus | Basalt | 1M | 147; 101 after 120K |
 | Mistral 5 Nano (`mistral-5-nano`) | `mistral5-nano-nimbus3.yaml` | nimbus3 | Basalt | 1M | 55; 50 after 126K |
-| Nemotron 3.5 Decision 8B (`nemotron-3.5-decision`) | `nemotron35-decision-nimbus3.yaml` | nimbus3 | vLLM, decision build | 32K | default decision model; `/v1/systemone` |
+| Nemotron 3.5 Decision 8B (`nemotron-3.5-decision`) | `nemotron35-decision-nimbus3.yaml` | nimbus3 | vLLM, decision build | 32K | default decision model; `/v1/systemone`; 2 slices, shares the node |
 | Nemotron 3.5 Super (`nemotron-3.5-super`) | `nemotron35-super-nimbus2.yaml` | nimbus2 | vLLM 0.32 | 1M | 33–46 |
 | DeepSeek-V4.1-Flash-1214 (`deepseek-v41-flash-1214`) | `tensorfold-dsv41-1214-nimbus24.yaml` | nimbus2 + nimbus4 | TensorFold | 1M | 79.0; 61.5 after 114K |
 | MiMo-V2.6-Flash (`mimo-v2.6-flash`) | `mimo-v26-flash-nimbuspair.yaml` | nimbus2 + nimbus4 | vLLM 0.34 | 262K | 47.9; 27.8 after 126K |
@@ -355,8 +355,8 @@ LPDDR5X pool. Two consequences that repeatedly surprise people:
 2. **`nvidia.com/gpu: 8` is 8 time-slices of one GPU**, not 8 GPUs, and the slices
    share both compute and the memory pool. A slice is a co-tenancy slot, not a memory
    partition, so claiming slices frees no memory — it is how you tell the scheduler to
-   put nothing else on the GPU. Every GB10 model claims all 8 for exactly that reason
-   (`priorityclass.yaml` explains how notebooks fit around them).
+   put nothing else on the GPU. Every GB10 model claims all 8 for exactly that reason,
+   except Nemotron 3.5 Decision, which is small and claims 2 (`priorityclass.yaml` explains how notebooks fit around them).
    See [`../../platform/nvidia/`](../../platform/nvidia/).
 
 Images differ too: the GB10s are **aarch64**, so every image a recipe pins must publish a

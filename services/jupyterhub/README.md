@@ -9,7 +9,7 @@ Helm release `juypterhelm` in namespace `jupyter`, configured entirely by
 
 User homes are `ReadWriteMany` JuiceFS volumes, so a session can start on any node
 that has capacity; see [`../../platform/juicefs/`](../../platform/juicefs/). GPU
-profiles schedule onto cirrus, thelio, or any GB10 not serving a model
+profiles schedule onto cirrus, thelio, or any GB10 with free slices
 via the NVIDIA device plugin ([`../../platform/nvidia/`](../../platform/nvidia/)).
 
 ## Deployment Steps
@@ -156,7 +156,8 @@ its 8 GPU slices, so two notebooks share a node. It restates the jupyter tolerat
 alongside the GB10 one, because a `tolerations` override replaces the spawner's list.
 Every GB10 model claims all 8 slices at priority `llm-serving`
 ([`../vllm/priorityclass.yaml`](../vllm/priorityclass.yaml)), so a notebook never
-lands beside a model, and starting a model on a node evicts its notebooks. The lab
+lands beside a model (except Nemotron 3.5 Decision, which claims 2 and leaves room for
+one), and starting a model on a node evicts its notebooks. The lab
 images are multi-arch; a custom image must be too to use that choice.
 
 ## Notebook images

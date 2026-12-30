@@ -1,8 +1,9 @@
 # Models outrank notebooks on the GB10s.
 #
-# Every GB10 model claims all 8 nvidia.com/gpu slices of its node; a GB10 notebook
+# Every GB10 model but one claims all 8 nvidia.com/gpu slices of its node (Nemotron 3.5
+# Decision claims 2 and shares nimbus3 with one notebook); a GB10 notebook
 # claims 4 (services/jupyterhub/public-config.yaml). So a notebook never lands on a
-# node holding a model, and up to two share a node that holds none. When a model
+# node holding any other model, and up to two share a node that holds none. When a model
 # starts on a node with notebooks, this class makes the scheduler evict them
 # (notebook pods run at the default priority, 0) instead of leaving the model Pending.
 #
