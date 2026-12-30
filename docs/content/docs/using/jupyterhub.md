@@ -31,8 +31,9 @@ where the GPU comes from:
 - **Both workstation GPUs:** two RTX 8000s, for multi-GPU work.
 - **GB10:** an NVIDIA Grace Blackwell machine. It is **arm64**, so a custom
   image must be multi-arch. GPU memory is the machine's unified memory, shared
-  with the CPU and with at most one other GB10 server. These machines serve
-  language models first: you get one only when it is not serving a model, and
+  with the CPU, with at most one other GB10 server, and on one machine with a small
+  decision model. These machines serve
+  language models first: you get one only when it is not serving a large model, and
   **your server is stopped if a model is started on it**. Save your work often.
 
 **Interface:** JupyterLab, VS Code or RStudio.

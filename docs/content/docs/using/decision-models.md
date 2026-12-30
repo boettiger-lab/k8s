@@ -13,12 +13,12 @@ want a label for each item and no written answer.
 |---|---|---|
 | Qwen4-35B-A3B with reasoning off | Always on | Most jobs. It is accurate and quick, and needs no setup. |
 | Qwen4-35B-A3B with reasoning on | Always on | Harder decisions. It is more accurate and slower. |
-| Nemotron 3.5 Decision 8B | On request | Large batches, or when you need a probability for each option. |
+| Nemotron 3.5 Decision 8B | Always on | Large batches, or when you need a probability for each option. |
 
 Nemotron 3.5 Decision is our default dedicated decision model. In our tests it had about
 the same accuracy as Qwen4 with reasoning off and handled several times as many decisions
-per second. See [model availability]({{< relref "llm-api#model-availability" >}}) for what
-the tiers mean and how to request a model.
+per second. Any model may be stopped at times; see
+[model availability]({{< relref "llm-api#model-availability" >}}).
 
 Label a sample by hand and check any model against it before you rely on its labels.
 
@@ -75,6 +75,10 @@ with ThreadPoolExecutor(4) as pool:
 # ['supports', 'contradicts', 'unrelated']
 ```
 
+Give the options by name, as above. With lettered options (A, B, C), Qwen4 tends to favour a
+position in the list whatever the options say. To check your own prompt, reverse the order of
+the options on a sample and see whether the answers change.
+
 Keep to about four requests at a time, because the endpoint is shared. For harder
 decisions, remove `reasoning_effort` and raise `max_tokens` to a few thousand, since
 the model's thinking counts toward that limit.
@@ -83,7 +87,8 @@ the model's thinking counts toward that limit.
 
 Nemotron takes the passage, the question and the options as separate fields, and returns a
 probability for each option. It uses the `/v1/systemone` protocol, which the OpenAI client
-does not cover. When it is running, it is served from `vllm-nimbus3`.
+does not cover. It is served from `vllm-nimbus3`. Do not send it chat requests, because its
+replies to them are meaningless.
 
 ```python
 import os, requests

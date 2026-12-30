@@ -1,8 +1,8 @@
 # Nemotron 3.5 Decision 8B (NVFP4) on nimbus3 --- https://vllm-nimbus3.carlboettiger.info
 #
-# The default decision model, run on request: 0 replicas until someone needs it.
+# The default decision model, always on. It shares nimbus3 with notebooks and batch jobs.
 # It answers POST /v1/systemone (choice, noul, score) with a probability for each option.
-# For small jobs use Qwen4 with reasoning off, which is normally up (docs: Decision models).
+# Do not use its chat endpoint: it returns nonsense.
 #
 # WHY THIS ONE (DecideBench v2, 450 items, few-shot, 2026-12-29). Median latency with 4
 # requests in flight on nimbus3, unless noted:
@@ -13,8 +13,14 @@
 #   Qwen4, reasoning off       89.1%   2.3 s    1.4   (nimbus, chat API)
 #   Qwen4, reasoning on        98.0%   4.3 s    0.6   (nimbus, chat API)
 #
-# The endpoint belongs to the node, so scale any other nimbus3 model to 0 first:
-#   kubectl -n vllm scale deploy/nemotron35-decision --replicas=1
+# SHARING: it claims 2 of the 8 GPU slices, which leaves room for one GB10 notebook (4)
+# and 2 slices of batch jobs. It has no KV cache, so its memory does not grow with load:
+# 8.8 GiB on the GPU plus 5.4 GiB in the pod. GPU memory is not charged to the pod, so
+# the 16Gi request covers both.
+#
+# Every other nimbus3 model claims all 8 slices, so scale this one to 0 before starting one:
+#   kubectl -n vllm scale deploy/nemotron35-decision --replicas=0
+# It takes about 7 minutes to start again, nearly all of it warmup.
 #
 # One at a time it takes 0.20 s a decision (unique prompts, so no prompt cache).
 #
@@ -27,7 +33,7 @@ metadata:
   labels:
     k8s-app: nemotron35-decision
 spec:
-  replicas: 0
+  replicas: 1
   strategy:
     type: Recreate
   selector:
@@ -60,7 +66,7 @@ spec:
         - --port=8000
         - --max-model-len=32768
         - --max-num-batched-tokens=32768
-        - --gpu-memory-utilization=0.35
+        - --gpu-memory-utilization=0.12
         env:
         - name: VLLM_API_KEY
           valueFrom:
@@ -69,8 +75,8 @@ spec:
         ports:
         - {containerPort: 8000, name: http}
         resources:
-          requests: {cpu: 4, memory: 48Gi, nvidia.com/gpu: 8}
-          limits: {cpu: 12, memory: 100Gi, nvidia.com/gpu: 8}
+          requests: {cpu: 2, memory: 16Gi, nvidia.com/gpu: 2}
+          limits: {cpu: 8, memory: 24Gi, nvidia.com/gpu: 2}
         volumeMounts:
         - {name: hf, mountPath: /hf}
         - {name: dshm, mountPath: /dev/shm}

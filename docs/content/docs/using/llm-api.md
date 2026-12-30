@@ -23,7 +23,7 @@ ends access.
 
 ## LLMs
 
-Two models are normally available:
+Two general models are normally available:
 
 | Model | Endpoint | Use it for |
 |---|---|---|
@@ -85,9 +85,9 @@ can cut a reply off before the answer starts. The thinking text comes back separ
 
 ### Model availability
 
-- **Always on:** DeepSeek-V4.1-Flash and Qwen4-35B-A3B.
-- **On request:** Nemotron 3.5 Decision 8B, Nemotron 3.5 Super, Mistral 5 Nano,
-  MiMo-V2.6-Flash and GLM-5.3-Flash. We have a tested setup for each and can start one when
+- **Always on:** DeepSeek-V4.1-Flash, Qwen4-35B-A3B and Nemotron 3.5 Decision 8B, a
+  [decision model]({{< relref "decision-models" >}}).
+- **On request:** Nemotron 3.5 Super, Mistral 5 Nano, MiMo-V2.6-Flash and GLM-5.3-Flash. We have a tested setup for each and can start one when
   a GB10 is free. To request one, open a
   [GitHub issue](https://github.com/boettiger-lab/k8s/issues).
 - **Deprecated:** Kev, laya, Qwen3.8-Flash-Next, Qwen3.6-35B-A3B, Inkling-2-Mini and

@@ -286,7 +286,8 @@ Armada's default config requires three Kubernetes PriorityClasses:
   multi-arch image to run there. A GB10 model's CUDA memory is not charged to
   its pod, so models request the whole node (`services/vllm`, ~0.9Gi left) and
   the server rejects jobs under 1Gi (`minJobResources`). Jobs therefore land
-  only on GB10s without a model.
+  only on GB10s without a model, and on nimbus3 beside Nemotron 3.5 Decision, which
+  claims 2 slices and 16Gi.
 - Jobs wait for nodes that models are using. Armada's submit check rejects a job
   at once if it fits on no node, and upstream counts pods it does not manage
   (the GB10 models) as permanent capacity loss, so a job that selects

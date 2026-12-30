@@ -24,7 +24,8 @@ Armada runs jobs as **backfill**. Notebooks, services and models come first:
   one person's thousand jobs don't block someone else's ten.
 
 Jobs can land on any node, including the GB10s, but on a GB10 only when it
-isn't serving a model (a model claims its whole machine).
+isn't serving a large model (which claims its whole machine). One GB10 runs only a small
+decision model and has room for jobs beside it.
 
 ## Getting started
 
