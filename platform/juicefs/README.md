@@ -117,6 +117,12 @@ Both are defined in `storageclass.yaml`; the comments there explain the split.
    If you bump the version, re-check the parameter/mountOption names in
    `storageclass.yaml` against the new chart.
 
+   Then let the driver's volume-cleanup Jobs run on any node. Without this they
+   all go to one node, and stick if it is full or down:
+   ```
+   kubectl apply -f job-unpin-policy.yaml
+   ```
+
 7. **StorageClass.**
    ```
    kubectl apply -f storageclass.yaml
