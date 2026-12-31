@@ -36,8 +36,10 @@ singleuser:
   allowPrivilegeEscalation: true
   # At every start:
   #  - list the lab's live LLMs as opencode/Kilo providers (lab-llm-config.py,
-  #    under extraFiles; it reads /v1/models, so it follows model swaps on the
-  #    next server start). Written to /tmp, never into the home.
+  #    under extraFiles; it reads /v1/models), then again every 10 minutes
+  #    in the background so the list follows model swaps. Written to /tmp, never
+  #    into the home. The loop's stdio must stay redirected: the hook does not
+  #    return while a child holds its output open.
   #  - add the lab's `cirrus` Armada context to the user's ~/.armadactl.yaml
   #    (the home volume hides the image's own copy). Only our images ship
   #    armada-config-merge; in any other image this is a no-op.
@@ -50,6 +52,7 @@ singleuser:
           - -c
           - >-
             command -v python3 >/dev/null 2>&1 && python3 /usr/local/share/lab-llm/lab-llm-config.py >/dev/null 2>&1;
+            { command -v python3 && while sleep 600; do python3 /usr/local/share/lab-llm/lab-llm-config.py; done; } </dev/null >/dev/null 2>&1 &
             command -v armada-config-merge >/dev/null 2>&1 && armada-config-merge >/dev/null 2>&1; exit 0
   # IfNotPresent is safe because every listed image is pinned by digest
   # (./bump-images.sh). A pin change goes out via `helm upgrade`, whose hook
@@ -148,21 +151,35 @@ singleuser:
       stringData: |
           """Write an opencode/Kilo provider config listing the lab's live LLMs.
 
-          Runs at server start (postStart). Asks each lab endpoint which model it is
-          serving right now, with the user's own hub token, and writes one provider per
-          serving endpoint. It sets no "model", so a user's own choice of model and
-          their own providers stay in force: OPENCODE_CONFIG / KILO_CONFIG merge
-          providers with the user's config but override any "model" set here.
-          Never raises: a failure writes an empty config.
+          Runs at server start and every 10 minutes after (postStart). Asks each lab
+          endpoint which model it is serving right now, with the user's own hub token,
+          and writes one provider per serving endpoint. A 503 means the machine serves no
+          model, so its provider is dropped; on any other failure (a timeout, a proxy
+          error) the provider from the previous run is kept.
+
+          It sets no "model", so a user's own choice of model and their own providers
+          stay in force: OPENCODE_CONFIG / KILO_CONFIG merge providers with the user's
+          config but override any "model" set here.
+          Never raises: an unexpected error leaves the previous config in place.
           """
-          import json, os, sys, urllib.request
+          import json, os, sys, urllib.error, urllib.request
           from concurrent.futures import ThreadPoolExecutor
 
           ENDPOINTS = os.environ.get("LAB_LLM_ENDPOINTS", "nimbus nimbus2 nimbus3").split()
           OUT = os.environ.get("LAB_LLM_CONFIG", "/tmp/lab-llm/config.json")
 
 
+          def previous():
+              """Providers written by the last run, or {} on the first."""
+              try:
+                  with open(OUT) as f:
+                      return json.load(f)["provider"]
+              except Exception:
+                  return {}
+
+
           def models(machine):
+              """(machine, url, models); models is None if the endpoint gave no answer."""
               url = f"https://vllm-{machine}.carlboettiger.info/v1"
               req = urllib.request.Request(
                   url + "/models",
@@ -171,15 +188,19 @@ singleuser:
               try:
                   with urllib.request.urlopen(req, timeout=4) as r:
                       return machine, url, json.load(r).get("data", [])
+              except urllib.error.HTTPError as e:
+                  return machine, url, [] if e.code == 503 else None
               except Exception:
-                  return machine, url, []
+                  return machine, url, None
 
 
           def main():
-              providers = {}
+              providers, old = {}, previous()
               if os.environ.get("JUPYTERHUB_API_TOKEN"):
                   with ThreadPoolExecutor(len(ENDPOINTS)) as ex:
                       for machine, url, data in ex.map(models, ENDPOINTS):
+                          if data is None and "lab-" + machine in old:
+                              providers["lab-" + machine] = old["lab-" + machine]
                           if not data:
                               continue
                           entries = {}

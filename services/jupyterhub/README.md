@@ -104,9 +104,9 @@ The `singleuser.networkPolicy` in `public-config.yaml` allows:
 User pods get no preset S3 (`AWS_*`, `MINIO_*`) or LLM (`OPENAI_*`) settings, and
 nothing is written into homes.
 
-The one exception is the lab's own LLMs in opencode and Kilo. At every server start
-the `postStart` hook runs `lab-llm-config.py` (shipped via `singleuser.extraFiles`),
-which asks each `vllm-<machine>` endpoint for its current model using the user's hub
+The one exception is the lab's own LLMs in opencode and Kilo. At every server start,
+and every 10 minutes after that, the `postStart` hook runs `lab-llm-config.py`
+(shipped via `singleuser.extraFiles`), which asks each `vllm-<machine>` endpoint for its current model using the user's hub
 token and writes one provider per serving endpoint to `/tmp/lab-llm/config.json`.
 `OPENCODE_CONFIG` and `KILO_CONFIG` point both tools at that file. Both merge its
 providers with the user's own config; the file sets no `model`, so the user's chosen
@@ -114,7 +114,10 @@ model and their own providers are untouched. The key is `{env:JUPYTERHUB_API_TOK
 so no secret is written to disk. Each model's context size is the one its server
 reports (`max_model_len` from vLLM, `meta.n_ctx` from basalt), and each is marked as a
 reasoning model so both tools offer their effort setting. A model swapped in later
-appears on the next server start. Endpoint list: `LAB_LLM_ENDPOINTS` (default `nimbus nimbus2 nimbus3`).
+appears within 10 minutes, once opencode or Kilo is restarted. An endpoint that answers
+503 serves no model and is dropped; after any other failure its previous entry is kept.
+A default model that a user pinned in their own config still has to be updated by hand
+when the model id changes. Endpoint list: `LAB_LLM_ENDPOINTS` (default `nimbus nimbus2 nimbus3`).
 
 #### CPU thread defaults (BLAS / OpenMP / PyTorch)
 
