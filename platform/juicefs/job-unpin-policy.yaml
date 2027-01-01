@@ -1,0 +1,45 @@
+# Let the scheduler place JuiceFS volume create/delete Jobs (k8s#279).
+#
+#   kubectl apply -f platform/juicefs/job-unpin-policy.yaml
+#
+# At startup the CSI controller copies the spec of the first juicefs-csi-node pod it lists
+# (cmd/controller.go, v0.34.0 and upstream master on 2026-12-30) and gives its affinity to every
+# Job it makes. A DaemonSet pod's affinity names its own node, so every `delvol` Job in the
+# cluster goes to that one node until the controller restarts, wherever the volume was used. If
+# the node is down, or full because it serves a model, the Job stays Pending and the PV stays
+# Released. The driver has no setting for this.
+#
+# This removes the copied affinity. The Job keeps the CSI node's tolerations and its resource
+# requests, so it runs on any node with room. `cleancache` Jobs clean one node's cache and are
+# not matched. failurePolicy Ignore: if the policy breaks, Jobs are created as before.
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicy
+metadata:
+  name: juicefs-job-unpin
+spec:
+  failurePolicy: Ignore
+  reinvocationPolicy: Never
+  matchConstraints:
+    namespaceSelector:
+      matchLabels: {kubernetes.io/metadata.name: kube-system}
+    resourceRules:
+      - apiGroups: ["batch"]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["jobs"]
+  matchConditions:
+    - name: volume-job
+      expression: object.metadata.name.matches('^juicefs-[0-9a-f]+-(createvol|delvol)$')
+    - name: has-affinity
+      expression: has(object.spec.template.spec.affinity)
+  mutations:
+    - patchType: JSONPatch
+      jsonPatch:
+        expression: '[JSONPatch{op: "remove", path: "/spec/template/spec/affinity"}]'
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: MutatingAdmissionPolicyBinding
+metadata:
+  name: juicefs-job-unpin
+spec:
+  policyName: juicefs-job-unpin

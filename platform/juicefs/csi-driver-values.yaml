@@ -1,6 +1,7 @@
 # Values for the juicefs-csi-driver chart (kube-system).
 #
 #   kubectl apply -f juicefs/resizer-vac-rbac.yaml   # before the chart (csi-resizer v2)
+#   kubectl apply -f juicefs/job-unpin-policy.yaml   # delvol Jobs run on any node (#279)
 #   helm upgrade -i juicefs-csi-driver juicefs/juicefs-csi-driver \
 #     -n kube-system --version 0.34.0 -f juicefs/csi-driver-values.yaml
 #
@@ -35,9 +36,7 @@ node:
   # No node affinity: the CSI node runs everywhere. On a GB10 serving a model it
   # is ~70 MiB and idle; mount pods and the /var/jfsCache read cache exist only
   # where a hub server is mounted, and a notebook never shares a node with a
-  # model (services/vllm/priorityclass.yaml). Keeping the CSI node on every GB10
-  # also means a delvol Job for a volume last used there can always run there
-  # (see #66 and the controller note below). Until 2026-11 only GB10s labelled
+  # model (services/vllm/priorityclass.yaml). Until 2026-11 only GB10s labelled
   # gb10-pool=jupyter ran it.
 
 # WHY THIS BLOCK EXISTS: the chart ships controller.resources.limits.memory=1Gi,
@@ -47,9 +46,10 @@ node:
 #
 # The cause is a backlog the plugin re-enumerates on every start. ARC runners
 # use ephemeral _work PVCs, so a busy day leaves hundreds of Released PVs; each
-# one gets a "delvol" Job to remove its data. Those Jobs are pinned by
-# nodeAffinity to the node the volume lived on -- and when that node is down
-# (thelio, unreachable since 2026-09-12) they can never be scheduled. They pile
+# one gets a "delvol" Job to remove its data. The controller pinned all of those
+# Jobs to one node, the node of the first CSI node pod it listed at startup -- and
+# when that node is down (thelio, unreachable since 2026-09-12) they can never be
+# scheduled. job-unpin-policy.yaml now removes that pin (#279). The Jobs pile
 # up, the plugin's working set grows with them, it OOMs, restarts, re-reads the
 # now-larger backlog, and OOMs again.
 #
@@ -58,9 +58,9 @@ node:
 # because provisioning still squeaks through between crashes -- it only became
 # obvious when a burst of 24 concurrent runners needed 24 volumes at once.
 #
-# Raising the ceiling does not fix the root cause (a dead node stranding delvol
-# Jobs) but it stops a recoverable backlog from becoming a crashloop. If this
-# OOMs again, look for stranded delvol Jobs before raising it further:
+# Raising the ceiling does not fix the root cause (stranded delvol Jobs) but it
+# stops a recoverable backlog from becoming a crashloop. If this OOMs again, look
+# for stranded delvol Jobs before raising it further:
 #   kubectl get jobs -n kube-system | grep delvol
 controller:
   resources:
